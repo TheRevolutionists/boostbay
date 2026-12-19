@@ -5,6 +5,9 @@ const entries = [
   ['Fennec', 'Cars', 'Import', 'Titanium White', '', 2, 'fennec'],
   ['Mainframe', 'Decals', 'Black Market', 'Saffron', 'Striker', 1, 'mainframe'],
   ['Floor Destroyer', 'Titles', 'Limited', '', '', 1, 'title'],
+  ['Frosted Flannel', 'Decals', 'Limited', '', '', 1],
+  ['Decennium (Frosted)', 'Wheels', 'Limited', '', '', 1],
+  ['Ice Cold', 'Titles', 'Limited', '', '', 1],
   ['Dominus', 'Cars', 'Exotic', 'Black', '', 1],
   ['Breakout', 'Cars', 'Legacy', '', '', 1],
   ['Jäger 619', 'Cars', 'Import', 'Forest Green', '', 1],
@@ -55,6 +58,6 @@ export const demo = {
   ],
   activity: [
     { kind: 'rank', title: 'Doubles reached Champion II', detail: 'Ranked Doubles', date: '' },
-    { kind: 'inventory', title: 'Inventory imported', detail: '42 item entries', date: '' },
+    { kind: 'inventory', title: 'Inventory imported', detail: `${entries.length} item entries`, date: '' },
   ],
 };

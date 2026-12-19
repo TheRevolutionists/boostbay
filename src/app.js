@@ -13,6 +13,8 @@ import { feedUrl, maxFileSize, number, parseInventory, parseRanks, platforms } f
 import { demo } from './demo.js';
 import { deleteProfile, loadProfiles, saveProfile } from './storage.js';
 import { activity, collection, competitive, esc, header, hero, itemDetail, labels, rankOverview, results, stats } from './views.js';
+import { carryPhotos, preparePhoto } from './photos.js';
+import { newEditingKey, personalUrl, publishProfile, requestedProfile, sharedProfile, shareLink, unpublishProfile } from './sharing.js';
 
 const app = document.getElementById('app');
 const freshFilters = () => ({ category: 'All items', query: '', rarity: '', sort: 'original', layout: 'grid', page: 1, painted: false });
@@ -22,15 +24,18 @@ let activeId = 'demo';
 let activeView = viewFromUrl();
 let navigationFilters = null;
 let chosenFile = null;
+let avatarDraft = '';
 let toastTimer;
 let priorFocus;
 let refreshTimer;
 let storageIssue = false;
+let visitingProfile;
+let shareError = '';
 const refreshes = new Set();
 
 app.insertAdjacentHTML('afterend', `<dialog id="modal" aria-labelledby="dialog-title"></dialog><div id="toast" role="status" aria-live="polite" hidden></div>`);
 const modal = document.getElementById('modal');
-const profile = () => profiles.find((entry) => entry.id === activeId) || demo;
+const profile = () => visitingProfile || profiles.find((entry) => entry.id === activeId) || demo;
 
 function viewFromUrl() {
   const hash = location.hash.slice(1);
@@ -38,6 +43,10 @@ function viewFromUrl() {
 }
 
 function draw() {
+  if (requestedProfile !== null && !visitingProfile) {
+    app.innerHTML = `<main class="shell"><div class="empty-state profile-status"><span class="stat-icon violet">${icon('Globe')}</span><h1>${shareError ? 'Profile unavailable' : 'Loading profile…'}</h1>${shareError ? `<p role="alert">${esc(shareError)}</p><a class="button primary" href="${esc(personalUrl)}">Open Boostbay</a>` : ''}</div></main>`;
+    return;
+  }
   const entry = profile();
   const overview = activeView === 'overview';
   const ranks = activeView === 'competitive';
@@ -51,7 +60,7 @@ function draw() {
         <aside id="dashboard-side" class="sidebar" aria-label="Garage updates">${ranks ? '' : competitive(entry, false, refreshes.has(entry.id))}${activity(entry)}</aside>
       </div>
     </main>
-    <footer class="footer shell"><span>BOOSTBAY</span><small>Independent Rocket League community tool.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
+    <footer class="footer shell"><span>BOOSTBAY</span><small>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
 }
 
 function updateResults() {
@@ -80,7 +89,7 @@ function openModal(title, contents) {
   if (!wasOpen) priorFocus = document.activeElement;
   modal.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close dialog">${icon('X')}</button></div>${contents}`;
   if (!wasOpen) modal.showModal();
-  modal.querySelector('[autofocus], .icon-button')?.focus();
+  (modal.querySelector('[autofocus]') || modal.querySelector('.icon-button'))?.focus();
 }
 
 const formError = '<p class="form-error" role="alert" hidden></p>';
@@ -110,8 +119,60 @@ function importDialog(update = false) {
   </form>`);
 }
 
-function manageDialog() {
-  openModal('Manage garage', `<form data-form="profile"><div class="dialog-body">${profileFields(profile())}${formError}<button type="button" class="text-button danger" data-action="delete-confirm">Remove this garage</button></div>${footer('Save profile')}</form>`);
+function manageDialog(create = false) {
+  const entry = create ? {} : profile();
+  avatarDraft = entry.avatar || '';
+  openModal(create ? 'Create player profile' : 'Edit player profile', `<form data-form="profile" data-create="${create}"><div class="dialog-body">
+    ${profileFields(entry)}
+    <label>Bio <span class="optional">Optional</span><textarea name="bio" rows="3" maxlength="280" placeholder="Tell players about your garage">${esc(entry.bio)}</textarea></label>
+    <div class="avatar-form"><span id="avatar-preview" class="avatar profile-avatar">${avatarDraft ? `<img src="${esc(avatarDraft)}" alt="Profile photo">` : icon('UserRound')}</span>
+      <label class="button outline image-picker">${icon('ImagePlus')} Choose profile photo<input type="file" id="avatar-photo" aria-label="Profile photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+      <button type="button" class="text-button" data-action="remove-avatar" ${avatarDraft ? '' : 'hidden'}>${icon('Trash2')}Remove photo</button>
+    </div>${formError}
+    ${create ? '' : '<button type="button" class="text-button danger" data-action="delete-confirm">Remove this profile</button>'}
+    </div>${footer(create ? 'Create profile' : 'Save profile')}</form>`);
+}
+
+function avatarPreview() {
+  document.getElementById('avatar-preview').innerHTML = avatarDraft ? `<img src="${esc(avatarDraft)}" alt="Profile photo">` : icon('UserRound');
+  modal.querySelector('[data-action="remove-avatar"]').hidden = !avatarDraft;
+}
+
+function shareDialog() {
+  const entry = profile();
+  if (entry.demo || entry.shared) return;
+  const saved = entry.shareSettings || { inventory: true, ranks: true, photos: false };
+  openModal('Share player profile', `<form data-form="share"><div class="dialog-body">
+    <p>Anyone with the link can view the player name, platform, Tracker identifier, bio, and profile photo. Choose what else to share.</p>
+    <div class="share-options">
+      <label><input type="checkbox" name="inventory" ${saved.inventory ? 'checked' : ''}>Collection and titles</label>
+      <label><input type="checkbox" name="ranks" ${saved.ranks ? 'checked' : ''}>Current rank snapshot</label>
+      <label><input type="checkbox" name="photos" ${saved.photos ? 'checked' : ''}>Item photos you added</label>
+    </div>
+    ${entry.sharedAt ? `<label>Public profile link<div class="link-field"><input id="public-link" value="${esc(shareLink(entry.id))}" readonly aria-label="Public profile link"><button type="button" class="button outline" data-action="copy-share">${icon('Copy')}Copy</button></div></label><div class="share-links"><a class="text-button" href="${esc(shareLink(entry.id))}" target="_blank" rel="noopener noreferrer">${icon('ExternalLink')}Open public profile</a><button type="button" class="text-button danger" data-action="unpublish-confirm">${icon('Trash2')}Unpublish</button></div>` : ''}
+    ${formError}</div>${footer(entry.sharedAt ? 'Update public profile' : 'Publish profile')}</form>`);
+}
+
+async function copyLink(url) {
+  try {
+    await navigator.clipboard.writeText(url);
+    announce('Profile link copied.');
+  } catch {
+    openModal('Profile link', `<div class="dialog-body"><label>Copy this link<input readonly value="${esc(url)}" autofocus></label></div>`);
+    modal.querySelector('input').select();
+  }
+}
+
+async function replaceItemPhoto(id, photo) {
+  const entry = profile();
+  if (entry.demo || entry.shared) return;
+  const items = entry.items.map((item) => item.id === id ? { ...item, photo } : item);
+  const item = items.find((candidate) => candidate.id === id);
+  if (!item) return;
+  await keep({ ...entry, items });
+  updateResults();
+  openModal(item.name, itemDetail(item, true));
+  announce(photo ? 'Item photo saved.' : 'Item photo removed.');
 }
 
 const standardPlaylists = ['Ranked Doubles', 'Ranked Standard', 'Ranked Duel'];
@@ -196,7 +257,7 @@ async function importCollection(form, values, previous) {
   const latest = profiles.find((candidate) => candidate.id === entry?.id) || entry;
   const imported = {
     ...latest, ...fields, id: latest?.id || crypto.randomUUID(),
-    items: parsed.items, importedAt: new Date().toISOString(),
+    items: carryPhotos(latest?.items || [], parsed.items), importedAt: new Date().toISOString(),
     ranks: parsed.ranks.length && !latest?.feed ? parsed.ranks : latest?.ranks || [],
     ranksDate: parsed.ranks.length && !latest?.feed ? new Date().toISOString() : latest?.ranksDate,
     activity: log(latest || { activity: [] }, 'inventory', latest ? 'Inventory updated' : 'Inventory imported', `${number(parsed.items.length)} item entries`),
@@ -295,7 +356,16 @@ const actions = {
   import: () => importDialog(),
   update: () => importDialog(true),
   switch: (button) => useProfile(button.dataset.id),
-  profile: manageDialog,
+  profile: () => manageDialog(),
+  'create-profile': () => manageDialog(true),
+  share: shareDialog,
+  'copy-share': () => void copyLink(shareLink(profile().id)),
+  'copy-view': () => void copyLink(shareLink(profile().id)),
+  'remove-avatar': () => { avatarDraft = ''; avatarPreview(); },
+  'remove-item-photo': (button) => {
+    void replaceItemPhoto(button.dataset.id, '').catch((error) => { modal.querySelector('.photo-error').textContent = error.message; });
+  },
+  'unpublish-confirm': () => openModal('Unpublish profile?', `<form data-form="unpublish"><div class="dialog-body"><p>The public link will stop working. You can publish again from this browser at any time.</p>${formError}</div>${footer('Unpublish profile')}</form>`),
   ranks: rankDialog,
   refresh: () => void refreshRanks(),
   export: () => exportCollection(profile()),
@@ -307,7 +377,7 @@ const actions = {
     fields.insertAdjacentHTML('beforeend', rankFields());
     fields.lastElementChild.querySelector('input').focus();
   },
-  'delete-confirm': () => openModal('Remove garage?', `<form data-form="delete"><div class="dialog-body"><p>Remove the saved inventory, ranks, and activity for <strong>${esc(profile().name)}</strong> from this browser.</p>${formError}</div>${footer('Remove garage')}</form>`),
+  'delete-confirm': () => openModal('Remove profile?', `<form data-form="delete"><div class="dialog-body"><p>Remove the saved inventory, ranks, and activity for <strong>${esc(profile().name)}</strong> from this browser.${profile().sharedAt ? ' The public link will also stop working.' : ''}</p>${formError}</div>${footer('Remove profile')}</form>`),
   category: (button) => { filters.category = button.dataset.category; filters.page = 1; draw(); },
   layout: (button) => { filters.layout = button.dataset.layout; draw(); document.querySelector(`[data-layout="${filters.layout}"]`)?.focus(); },
   page: (button) => { filters.page = Number(button.dataset.page); updateResults(); document.querySelector('.item-card')?.focus(); },
@@ -315,7 +385,7 @@ const actions = {
   painted: () => { filters.painted = false; filters.page = 1; updateResults(); },
   item: (button) => {
     const item = profile().items.find((item) => item.id === button.dataset.id);
-    if (item) openModal(item.name, itemDetail(item));
+    if (item) openModal(item.name, itemDetail(item, !profile().demo && !profile().shared));
   },
   help: () => openModal('Import help', `<div class="dialog-body"><p>Bring an existing Rocket League inventory export in CSV or JSON. Legacy BakkesMod and Better Inventory Export files are supported.</p><p>A CSV needs a name or product ID column. Include a slot or category to group cars, titles, and other items. Titles and ranks appear when included in your export or entered separately.</p><a class="button outline" href="${import.meta.env.BASE_URL}examples/inventory.json" download>${icon('Download')}Download example inventory</a></div>`),
 };
@@ -344,6 +414,33 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', async (event) => {
   const { id, value, files } = event.target;
   if (id === 'inventory-file') return setFile(files[0]);
+  if (id === 'avatar-photo' || id === 'item-photo') {
+    if (!files[0]) return;
+    const input = event.target;
+    const form = input.closest('form');
+    const submit = form?.querySelector('[type="submit"]');
+    input.disabled = true;
+    if (submit) submit.disabled = true;
+    try {
+      const photo = await preparePhoto(files[0], id === 'avatar-photo' ? 256 : 440);
+      if (!input.isConnected || !modal.open) return;
+      if (id === 'item-photo') await replaceItemPhoto(input.dataset.id, photo);
+      else {
+        avatarDraft = photo;
+        avatarPreview();
+        formMessage(form, '');
+      }
+    } catch (error) {
+      if (!input.isConnected) return;
+      if (form) formMessage(form, error.message);
+      else modal.querySelector('.photo-error').textContent = error.message;
+    } finally {
+      input.disabled = false;
+      input.value = '';
+      if (submit) submit.disabled = false;
+    }
+    return;
+  }
   if (id === 'rank-file') {
     const form = event.target.closest('form');
     try {
@@ -369,6 +466,19 @@ document.addEventListener('change', async (event) => {
   filters.page = 1;
   updateResults();
 });
+
+document.addEventListener('error', (event) => {
+  if (!(event.target instanceof HTMLImageElement)) return;
+  const fallback = event.target.dataset.imageFallback;
+  if (!fallback) return;
+  delete event.target.dataset.imageFallback;
+  event.target.src = fallback;
+  if (event.target.closest('dialog')) {
+    modal.querySelector('[data-image-source]')?.remove();
+    const caption = modal.querySelector('.photo-caption span');
+    if (caption) caption.textContent = 'Category illustration';
+  }
+}, true);
 
 modal.addEventListener('dragover', (event) => {
   const zone = event.target.closest('#file-drop');
@@ -407,12 +517,34 @@ modal.addEventListener('submit', async (event) => {
     const values = new FormData(form);
     if (form.dataset.form === 'import') await importCollection(form, values, form.dataset.update === 'true' ? entry : null);
     if (form.dataset.form === 'profile') {
-      await keep({ ...entry, ...accountFields(values) });
-      draw();
-      announce('Garage profile saved.');
+      const create = form.dataset.create === 'true';
+      const initial = create ? { id: crypto.randomUUID(), items: [], ranks: [], activity: [] } : entry;
+      const updated = { ...initial, ...accountFields(values), bio: String(values.get('bio') || '').trim(), avatar: avatarDraft };
+      await keep(updated);
+      if (create) {
+        useProfile(updated.id);
+        navigate('overview');
+      } else draw();
+      announce(create ? 'Player profile created.' : 'Player profile saved.');
+    }
+    if (form.dataset.form === 'share') {
+      const settings = { inventory: values.has('inventory'), ranks: values.has('ranks'), photos: values.has('photos') && values.has('inventory') };
+      const keyed = entry.shareKey ? entry : { ...entry, shareKey: newEditingKey() };
+      if (!entry.shareKey) await keep(keyed);
+      const { updatedAt } = await publishProfile(keyed, settings);
+      await keep({ ...profile(), sharedAt: updatedAt, shareSettings: settings });
+      shareDialog();
+      announce(entry.sharedAt ? 'Public profile updated.' : 'Public profile published. Your link is ready.');
+    }
+    if (form.dataset.form === 'unpublish') {
+      await unpublishProfile(entry).catch((error) => { if (error.status !== 404) throw error; });
+      await keep({ ...profile(), sharedAt: null });
+      shareDialog();
+      announce('Public profile unpublished.');
     }
     if (form.dataset.form === 'ranks') await saveRanks(form, values, entry);
     if (form.dataset.form === 'delete') {
+      if (entry.sharedAt) await unpublishProfile(entry).catch((error) => { if (error.status !== 404) throw error; });
       await deleteProfile(entry.id);
       profiles = profiles.filter((item) => item.id !== entry.id);
       useProfile('demo');
@@ -435,6 +567,20 @@ window.addEventListener('hashchange', () => {
 });
 
 async function start() {
+  if (requestedProfile !== null) {
+    const robots = document.createElement('meta');
+    robots.name = 'robots';
+    robots.content = 'noindex, nofollow';
+    document.head.append(robots);
+    try {
+      visitingProfile = await sharedProfile(requestedProfile);
+      document.title = `${visitingProfile.name} · Boostbay`;
+    } catch (error) {
+      shareError = error.status === 404 ? 'The owner may have unpublished this profile.' : error.message;
+    }
+    draw();
+    return;
+  }
   const initialId = activeId;
   try {
     profiles = [demo, ...await loadProfiles()];
