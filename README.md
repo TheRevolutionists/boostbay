@@ -37,3 +37,20 @@ For on-site ranks, enter a snapshot in **Rank settings**, import [JSON](public/e
 The included workflow tests and builds on pull requests and publishes on pushes to `main`. In **Settings → Pages**, select **GitHub Actions** as the source. If the first push ran before Pages was enabled, run the **Build and deploy Boostbay** workflow again from Actions. A subdirectory-compatible build is configured for GitHub project Pages.
 
 Boostbay is an independent community tool. Rocket League and its trademarks belong to their respective owners.
+
+## Artwork
+
+The built-in ImageGen tool produced the [garage backdrop](public/images/garage.webp) and six [demo item thumbnails](public/images).
+
+<details>
+<summary>Image generation prompts</summary>
+
+**Garage backdrop**
+
+> Generate one cinematic website background image, very wide approximately 3:1 composition, for an original high-end esports car garage dashboard. A single original graphite violet compact futuristic rally car, heavily customized with wide tires, racing aero and violet LED highlights, facing left in dramatic low front three-quarter view. Parked in a dark industrial pit garage with violet light strips, violet haze and reflections on slightly wet polished graphite concrete. Car must be fully visible and concentrated on the right hand 55% of the composition, nothing important in leftmost 42%, near-black plum gradient with faint garage atmosphere on the left to overlay HTML text. Sleek tactile photoreal 3D videogame automotive rendering, cool grayscale with violet accents, clean silhouette, strong contrast. No letters, no symbols, no branding, no watermarks, no copied game asset.
+
+**Demo item thumbnails**
+
+> Create a website inventory thumbnail sprite sheet, exactly 3 columns by 2 rows of equal cells at aspect ratio 3:2, no grid lines, no card UI, no text. In each cell place one isolated original photorealistic 3D esports garage item centered with generous 14% padding, no item touches another cell. Each cell has individual dark charcoal tinted studio backdrop with a soft centered glow and slight floor reflection. Top row left to right: 1 compact red-orange rally car with oversized rear spoiler three quarter view, warm orange glow; 2 standalone violet luminous racing wheel tilted 3/4 view, rich purple glow; 3 dark futuristic car rear booster exhaust unit with aqua blue ion plume, aqua glow. Bottom row left to right: 4 low-slung pearlescent white violet race car 3/4 view, blue violet glow; 5 folded gold checkered racing decal plate tilted diagonally, golden glow; 6 small silver and teal angular ornamental metal badge with abstract lightning motif, mint glow. High quality studio videogame product rendering, crisp silhouettes with dramatic rimlight, standalone assets with accurate item placement. All six tiles exactly equally spaced, no writing or branding, no copied game assets.
+
+</details>

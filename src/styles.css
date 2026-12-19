@@ -231,9 +231,11 @@ dialog::backdrop { background: #090610c7; backdrop-filter: blur(4px); }
   .stat { padding: 12px; gap: 9px; }
 }
 @media (max-width: 810px) {
-  .top-inner { flex-wrap: wrap; justify-content: space-between; gap: 0 10px; min-height: 60px; padding-top: 10px; }
-  .top-actions { order: 1; }
-  .navigation { order: 2; width: 100%; min-height: 44px; justify-content: space-between; gap: 10px; }
+  .top-inner { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 10px; min-height: 60px; padding-top: 10px; }
+  .top-actions { grid-area: 1 / 2; justify-self: end; max-width: 100%; }
+  .profile-menu { min-width: 0; }
+  .top-import { flex: none; }
+  .navigation { grid-area: 2 / 1 / 3 / -1; width: 100%; min-height: 44px; justify-content: space-between; gap: 10px; }
   .navigation a { font-size: 12px; }
   .dashboard { grid-template-columns: 1fr; }
   .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
