@@ -1,0 +1,15 @@
+{
+  "items": [
+    { "name": "Octane", "slot": "Body", "quality": "Import", "paint": "Crimson", "amount": 1 },
+    { "name": "Reaper", "slot": "Wheels", "quality": "Very Rare", "paint": "Purple", "certification": "Playmaker", "amount": 2 },
+    { "name": "Ion", "slot": "Rocket Boost", "quality": "Legacy", "paint": "Sky Blue", "amount": 1 },
+    { "name": "Dueling Dragons", "slot": "Goal Explosion", "quality": "Black Market", "amount": 1 }
+  ],
+  "titles": [
+    { "name": "Floor Destroyer", "rarity": "Limited" },
+    { "name": "Est. 2016", "rarity": "Legacy" }
+  ],
+  "ranks": [
+    { "playlist": "Ranked Doubles", "rank": "Champion II", "division": "III", "mmr": 1284 }
+  ]
+}

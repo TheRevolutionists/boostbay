@@ -1,0 +1,451 @@
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
+import '@fontsource/barlow-condensed/latin-800.css';
+import '@fontsource/ibm-plex-mono/latin-500.css';
+import './styles.css';
+import Papa from 'papaparse';
+import { icon } from './icons.js';
+import { feedUrl, maxFileSize, number, parseInventory, parseRanks, platforms } from './inventory.js';
+import { demo } from './demo.js';
+import { deleteProfile, loadProfiles, saveProfile } from './storage.js';
+import { activity, collection, competitive, esc, header, hero, itemDetail, labels, rankOverview, results, stats } from './views.js';
+
+const app = document.getElementById('app');
+const freshFilters = () => ({ category: 'All items', query: '', rarity: '', sort: 'original', layout: 'grid', page: 1, painted: false });
+let filters = freshFilters();
+let profiles = [demo];
+let activeId = 'demo';
+let activeView = viewFromUrl();
+let navigationFilters = null;
+let chosenFile = null;
+let toastTimer;
+let priorFocus;
+let refreshTimer;
+let storageIssue = false;
+const refreshes = new Set();
+
+app.insertAdjacentHTML('afterend', `<dialog id="modal" aria-labelledby="dialog-title"></dialog><div id="toast" role="status" aria-live="polite" hidden></div>`);
+const modal = document.getElementById('modal');
+const profile = () => profiles.find((entry) => entry.id === activeId) || demo;
+
+function viewFromUrl() {
+  const hash = location.hash.slice(1);
+  return Object.hasOwn(labels, hash) ? hash : 'overview';
+}
+
+function draw() {
+  const entry = profile();
+  const overview = activeView === 'overview';
+  const ranks = activeView === 'competitive';
+  const subheading = ranks ? 'Playlist ranks and rating history' : 'Browse and filter your imported collection';
+  app.innerHTML = `${header(entry, profiles, activeView)}
+    <main class="shell" id="main">
+      ${storageIssue ? '<p class="storage-warning" role="status">Browser storage is unavailable. Imports need IndexedDB to save your garage.</p>' : ''}
+      ${overview ? `${hero(entry)}${stats(entry)}` : `<div class="page-heading"><a href="#overview">${icon('ChevronLeft')}Garage</a><h1>${esc(labels[activeView])}</h1><p>${subheading}</p></div>`}
+      <div class="dashboard ${ranks ? 'competitive-page' : ''}">
+        ${ranks ? `<div id="rank-main">${rankOverview(entry)}${competitive(entry, true, refreshes.has(entry.id))}</div>` : collection(entry, activeView, filters)}
+        <aside id="dashboard-side" class="sidebar" aria-label="Garage updates">${ranks ? '' : competitive(entry, false, refreshes.has(entry.id))}${activity(entry)}</aside>
+      </div>
+    </main>
+    <footer class="footer shell"><span>BOOSTBAY</span><small>Independent Rocket League community tool.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
+}
+
+function updateResults() {
+  const target = document.getElementById('results');
+  if (target) target.innerHTML = results(profile(), activeView, filters);
+}
+
+function updateRanks() {
+  const rankMain = document.getElementById('rank-main');
+  const side = document.getElementById('dashboard-side');
+  const entry = profile();
+  if (rankMain) rankMain.innerHTML = rankOverview(entry) + competitive(entry, true, refreshes.has(entry.id));
+  if (side) side.innerHTML = (rankMain ? '' : competitive(entry, false, refreshes.has(entry.id))) + activity(entry);
+}
+
+function announce(message) {
+  const toast = document.getElementById('toast');
+  clearTimeout(toastTimer);
+  toast.hidden = false;
+  toast.textContent = message;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 5500);
+}
+
+function openModal(title, contents) {
+  const wasOpen = modal.open;
+  if (!wasOpen) priorFocus = document.activeElement;
+  modal.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${esc(title)}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close dialog">${icon('X')}</button></div>${contents}`;
+  if (!wasOpen) modal.showModal();
+  modal.querySelector('[autofocus], .icon-button')?.focus();
+}
+
+const formError = '<p class="form-error" role="alert" hidden></p>';
+const footer = (label) => `<div class="dialog-footer"><button type="button" class="button outline" data-action="close">Cancel</button><button class="button primary" type="submit">${esc(label)}</button></div>`;
+
+function platformOptions(selected = 'epic') {
+  return Object.entries(platforms).map(([id, label]) => `<option value="${id}" ${id === selected ? 'selected' : ''}>${esc(label)}</option>`).join('');
+}
+
+function profileFields(entry = {}) {
+  return `<label>Rocket League name<input name="name" autocomplete="off" maxlength="80" required value="${esc(entry.name)}" placeholder="Your display name" autofocus></label>
+    <div class="form-row"><label>Platform<select name="platform">${platformOptions(entry.platform)}</select></label>
+    <label>Tracker identifier <span class="optional">Optional</span><input name="handle" maxlength="120" value="${esc(entry.handle)}" placeholder="Platform handle or ID"></label></div>`;
+}
+
+function importDialog(update = false) {
+  const entry = update ? profile() : null;
+  chosenFile = null;
+  openModal(update ? 'Update inventory' : 'Import inventory', `<form data-form="import" data-update="${update}">
+    <div class="dialog-body">
+      <p>${update ? `Replace the inventory for <strong>${esc(entry.name)}</strong> with a new export.` : 'Enter the account name and add a Rocket League inventory export.'}</p>
+      ${update ? '' : profileFields()}
+      <label id="file-drop" class="file-drop">${icon('CloudUpload')}<strong id="file-name">Choose or drop an inventory file</strong><small>CSV or JSON · up to 20 MB</small><input id="inventory-file" type="file" accept=".csv,.json,text/csv,application/json" aria-label="Inventory file"></label>
+      <div class="import-note">${icon('Shield')} Your inventory stays in this browser.</div>
+      ${formError}
+    </div>${footer(update ? 'Update collection' : 'Import garage')}
+  </form>`);
+}
+
+function manageDialog() {
+  openModal('Manage garage', `<form data-form="profile"><div class="dialog-body">${profileFields(profile())}${formError}<button type="button" class="text-button danger" data-action="delete-confirm">Remove this garage</button></div>${footer('Save profile')}</form>`);
+}
+
+const standardPlaylists = ['Ranked Doubles', 'Ranked Standard', 'Ranked Duel'];
+
+function rankDialog() {
+  const entry = profile();
+  const rows = [...entry.ranks];
+  for (const playlist of standardPlaylists) {
+    if (!rows.some((row) => row.playlist.toLowerCase() === playlist.toLowerCase())) rows.push({ playlist, rank: '', mmr: '', division: '' });
+  }
+  openModal('Rank settings', `<form data-form="ranks">
+    <div class="dialog-body">
+      <p>Save a snapshot for any playlist, or connect an authorized JSON rank feed to refresh ranks every minute while this garage is open.</p>
+      <label>Authorized rank feed <span class="optional">Optional</span><input name="feed" type="url" maxlength="1000" value="${esc(entry.feed)}" placeholder="https://example.com/ranks.json"></label>
+      <div class="rank-import"><button type="button" class="button outline" data-action="choose-ranks">${icon('FileUp')}Load ranks JSON</button><input type="file" id="rank-file" accept=".json,application/json" hidden><a class="text-button" href="${import.meta.env.BASE_URL}examples/ranks.json" download>Example JSON</a></div>
+      <div id="rank-fields">${rows.map((row) => rankFields(row)).join('')}</div>
+      <button type="button" class="text-button" data-action="add-rank">${icon('Plus')}Add a playlist</button>
+      ${formError}
+    </div>${footer('Save rank settings')}
+  </form>`);
+}
+
+function rankFields(row = {}) {
+  return `<div class="rank-form-row"><label>Playlist<input name="playlist" maxlength="100" value="${esc(row.playlist)}" placeholder="Ranked Doubles"></label><label>Rank<input name="rank" maxlength="100" value="${esc(row.rank)}" placeholder="Champion II"></label><label>Division<input name="division" maxlength="40" value="${esc(row.division)}" placeholder="III"></label><label>MMR<input name="mmr" type="number" min="0" max="100000" step="1" value="${esc(row.mmr)}"></label></div>`;
+}
+
+function setFile(file) {
+  chosenFile = file || null;
+  const label = document.getElementById('file-name');
+  if (label) label.textContent = chosenFile?.name || 'Choose or drop an inventory file';
+}
+
+function formMessage(form, message) {
+  const target = form.querySelector('.form-error');
+  target.hidden = !message;
+  target.textContent = message;
+}
+
+function log(entry, kind, title, detail) {
+  return [{ kind, title, detail, date: new Date().toISOString() }, ...entry.activity].slice(0, 30);
+}
+
+async function keep(entry) {
+  await saveProfile(entry);
+  const existing = profiles.some((profile) => profile.id === entry.id);
+  profiles = existing ? profiles.map((profile) => profile.id === entry.id ? entry : profile) : [...profiles, entry];
+}
+
+function useProfile(id) {
+  if (!profiles.some((item) => item.id === id)) return;
+  activeId = id;
+  try { localStorage.setItem('boostbay-profile', id); } catch { /* IndexedDB remains available independently. */ }
+  filters = freshFilters();
+  draw();
+  scheduleRefresh();
+}
+
+function navigate(view, overrides = {}) {
+  navigationFilters = overrides;
+  if (viewFromUrl() === view && activeView === view) {
+    filters = { ...freshFilters(), ...overrides };
+    navigationFilters = null;
+    draw();
+  } else location.hash = view;
+}
+
+function accountFields(values) {
+  const name = String(values.get('name')).trim();
+  const platform = String(values.get('platform'));
+  if (!name || !Object.hasOwn(platforms, platform)) throw new Error('Enter a Rocket League name and platform.');
+  return { name, platform, handle: String(values.get('handle') || '').trim() };
+}
+
+async function importCollection(form, values, previous) {
+  const file = chosenFile;
+  if (!file || !/\.(csv|json)$/i.test(file.name)) throw new Error('Choose a CSV or JSON inventory file.');
+  if (file.size > maxFileSize) throw new Error('The inventory file exceeds the 20 MB limit.');
+  const parsed = parseInventory(await file.text(), file.name);
+  const fields = previous ? { name: previous.name, platform: previous.platform, handle: previous.handle } : accountFields(values);
+  const entry = previous || profiles.find((candidate) => !candidate.demo && candidate.platform === fields.platform &&
+    (candidate.handle || candidate.name).toLowerCase() === (fields.handle || fields.name).toLowerCase());
+  const latest = profiles.find((candidate) => candidate.id === entry?.id) || entry;
+  const imported = {
+    ...latest, ...fields, id: latest?.id || crypto.randomUUID(),
+    items: parsed.items, importedAt: new Date().toISOString(),
+    ranks: parsed.ranks.length && !latest?.feed ? parsed.ranks : latest?.ranks || [],
+    ranksDate: parsed.ranks.length && !latest?.feed ? new Date().toISOString() : latest?.ranksDate,
+    activity: log(latest || { activity: [] }, 'inventory', latest ? 'Inventory updated' : 'Inventory imported', `${number(parsed.items.length)} item entries`),
+  };
+  await keep(imported);
+  useProfile(imported.id);
+  navigate('overview');
+  announce(`${number(parsed.items.length)} entries imported.${parsed.skipped ? ` ${number(parsed.skipped)} empty rows skipped.` : ''}`);
+}
+
+async function saveRanks(form, values, entry) {
+  let feed;
+  try { feed = feedUrl(String(values.get('feed') || '')); }
+  catch { throw new Error('Enter a valid HTTPS rank feed URL with no username, password, or fragment.'); }
+  const rows = Array.from(form.querySelectorAll('.rank-form-row'), (row) =>
+    Object.fromEntries(Array.from(row.querySelectorAll('input'), (input) => [input.name, input.value.trim()])))
+    .filter((row) => row.rank || row.mmr || row.division);
+  const ranks = rows.length ? parseRanks(rows) : [];
+  const changed = JSON.stringify(ranks) !== JSON.stringify(entry.ranks);
+  const newFeed = feed !== (entry.feed || '');
+  await keep({ ...entry, feed, ranks, feedChecked: newFeed ? null : entry.feedChecked, feedError: newFeed ? '' : entry.feedError,
+    ranksDate: changed && ranks.length ? new Date().toISOString() : entry.ranksDate,
+    activity: changed ? log(entry, 'rank', 'Rank snapshot updated', `${ranks.length} playlists`) : entry.activity,
+  });
+  updateRanks();
+  scheduleRefresh();
+  announce('Rank settings saved.');
+}
+
+async function refreshRanks(id = activeId) {
+  const initial = profiles.find((entry) => entry.id === id);
+  if (!initial?.feed || refreshes.has(id)) return;
+  refreshes.add(id);
+  if (id === activeId && !modal.open) updateRanks();
+  let ranks;
+  let error = '';
+  try {
+    const response = await fetch(initial.feed, { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error(`Rank feed returned HTTP ${response.status}.`);
+    ranks = parseRanks(await response.json());
+  } catch (issue) {
+    error = issue instanceof TypeError || issue instanceof SyntaxError || issue.name === 'TimeoutError'
+      ? 'Rank feed could not load. Check its URL, JSON, and browser access settings.'
+      : issue.message;
+  }
+
+  try {
+    const existing = profiles.find((entry) => entry.id === id);
+    if (!existing || existing.feed !== initial.feed) return;
+    if (error) {
+      await keep({ ...existing, feedError: error });
+      return;
+    }
+    const changes = ranks.filter((row) => {
+      const prior = existing.ranks.find((old) => old.playlist.toLowerCase() === row.playlist.toLowerCase());
+      return !prior || prior.rank !== row.rank || prior.division !== row.division || prior.mmr !== row.mmr;
+    });
+    await keep({
+      ...existing, ranks, ranksDate: new Date().toISOString(), feedChecked: new Date().toISOString(), feedError: '',
+      activity: changes.length ? log(existing, 'rank', changes.length === 1 ? `${changes[0].playlist} · ${changes[0].rank}` : 'Playlist ranks refreshed',
+        changes.length === 1 && changes[0].mmr !== null ? `${number(changes[0].mmr)} MMR` : `${changes.length} updated`) : existing.activity,
+    });
+  } catch {
+    announce('Rank data loaded, but the browser could not save it.');
+  } finally {
+    refreshes.delete(id);
+    if (id === activeId && !modal.open) updateRanks();
+    if (id === activeId && profile().feed && profile().feed !== initial.feed) void refreshRanks(id);
+  }
+}
+
+function scheduleRefresh() {
+  clearInterval(refreshTimer);
+  if (!profile().feed) return;
+  void refreshRanks();
+  refreshTimer = setInterval(() => { if (!document.hidden) void refreshRanks(); }, 60000);
+}
+
+function exportCollection(entry) {
+  const fields = ['Name', 'Category', 'Rarity', 'Paint', 'Certification', 'Quantity'];
+  const extras = [...new Set(entry.items.flatMap((item) => item.details.map(([label]) => label)))];
+  const data = entry.items.map((item) => {
+    const details = new Map(item.details);
+    return [item.name, item.category, item.rarity, item.paint, item.certification, item.quantity, ...extras.map((label) => details.get(label) || '')];
+  });
+  const url = URL.createObjectURL(new Blob([Papa.unparse({ fields: [...fields, ...extras], data }, { escapeFormulae: true })], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'boostbay-inventory.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  announce('Inventory CSV downloaded.');
+}
+
+const actions = {
+  import: () => importDialog(),
+  update: () => importDialog(true),
+  switch: (button) => useProfile(button.dataset.id),
+  profile: manageDialog,
+  ranks: rankDialog,
+  refresh: () => void refreshRanks(),
+  export: () => exportCollection(profile()),
+  close: () => modal.close(),
+  'choose-ranks': () => document.getElementById('rank-file').click(),
+  'add-rank': () => {
+    const fields = document.getElementById('rank-fields');
+    if (fields.children.length >= 100) return;
+    fields.insertAdjacentHTML('beforeend', rankFields());
+    fields.lastElementChild.querySelector('input').focus();
+  },
+  'delete-confirm': () => openModal('Remove garage?', `<form data-form="delete"><div class="dialog-body"><p>Remove the saved inventory, ranks, and activity for <strong>${esc(profile().name)}</strong> from this browser.</p>${formError}</div>${footer('Remove garage')}</form>`),
+  category: (button) => { filters.category = button.dataset.category; filters.page = 1; draw(); },
+  layout: (button) => { filters.layout = button.dataset.layout; draw(); document.querySelector(`[data-layout="${filters.layout}"]`)?.focus(); },
+  page: (button) => { filters.page = Number(button.dataset.page); updateResults(); document.querySelector('.item-card')?.focus(); },
+  clear: () => { filters = { ...freshFilters(), layout: filters.layout }; draw(); },
+  painted: () => { filters.painted = false; filters.page = 1; updateResults(); },
+  item: (button) => {
+    const item = profile().items.find((item) => item.id === button.dataset.id);
+    if (item) openModal(item.name, itemDetail(item));
+  },
+  help: () => openModal('Import help', `<div class="dialog-body"><p>Bring an existing Rocket League inventory export in CSV or JSON. Legacy BakkesMod and Better Inventory Export files are supported.</p><p>A CSV needs a name or product ID column. Include a slot or category to group cars, titles, and other items. Titles and ranks appear when included in your export or entered separately.</p><a class="button outline" href="${import.meta.env.BASE_URL}examples/inventory.json" download>${icon('Download')}Download example inventory</a></div>`),
+};
+
+document.addEventListener('click', (event) => {
+  const action = event.target.closest('[data-action]');
+  if (action?.dataset.action && actions[action.dataset.action]) {
+    actions[action.dataset.action](action);
+    return;
+  }
+  const shortcut = event.target.closest('a[data-category], a[data-painted]');
+  if (shortcut && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+    event.preventDefault();
+    navigate('inventory', { category: shortcut.dataset.category || 'All items', painted: Boolean(shortcut.dataset.painted) });
+  }
+  if (!event.target.closest('.profile-menu')) document.querySelector('.profile-menu[open]')?.removeAttribute('open');
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.id !== 'search') return;
+  filters.query = event.target.value;
+  filters.page = 1;
+  updateResults();
+});
+
+document.addEventListener('change', async (event) => {
+  const { id, value, files } = event.target;
+  if (id === 'inventory-file') return setFile(files[0]);
+  if (id === 'rank-file') {
+    const form = event.target.closest('form');
+    try {
+      if (!files[0]) return;
+      if (files[0].size > maxFileSize) throw new Error('The rank file exceeds the 20 MB limit.');
+      const rows = parseRanks(JSON.parse(await files[0].text()));
+      if (!form.isConnected) return;
+      document.getElementById('rank-fields').innerHTML = rows.map(rankFields).join('');
+      formMessage(form, '');
+    } catch (error) {
+      formMessage(form, error instanceof SyntaxError ? 'The rank file contains invalid JSON.' : error.message);
+    }
+    return;
+  }
+  if (id === 'extra-category') {
+    filters.category = value || 'All items';
+    filters.page = 1;
+    draw();
+    return;
+  }
+  if (id !== 'rarity' && id !== 'sort') return;
+  filters[id] = value;
+  filters.page = 1;
+  updateResults();
+});
+
+modal.addEventListener('dragover', (event) => {
+  const zone = event.target.closest('#file-drop');
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.add('dragging');
+});
+
+modal.addEventListener('dragleave', (event) => {
+  const zone = event.target.closest('#file-drop');
+  if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('dragging');
+});
+
+modal.addEventListener('drop', (event) => {
+  const zone = event.target.closest('#file-drop');
+  if (!zone) return;
+  event.preventDefault();
+  zone.classList.remove('dragging');
+  if (event.dataTransfer.files[0]) setFile(event.dataTransfer.files[0]);
+});
+
+modal.addEventListener('close', () => {
+  if (priorFocus?.isConnected) priorFocus.focus();
+  else document.querySelector('.profile-menu summary')?.focus();
+});
+
+modal.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const submit = form.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  const entry = profile();
+  submit.disabled = true;
+  formMessage(form, '');
+  try {
+    const values = new FormData(form);
+    if (form.dataset.form === 'import') await importCollection(form, values, form.dataset.update === 'true' ? entry : null);
+    if (form.dataset.form === 'profile') {
+      await keep({ ...entry, ...accountFields(values) });
+      draw();
+      announce('Garage profile saved.');
+    }
+    if (form.dataset.form === 'ranks') await saveRanks(form, values, entry);
+    if (form.dataset.form === 'delete') {
+      await deleteProfile(entry.id);
+      profiles = profiles.filter((item) => item.id !== entry.id);
+      useProfile('demo');
+      announce('Saved garage removed.');
+    }
+    if (form.isConnected) modal.close();
+  } catch (error) {
+    formMessage(form, error.message || 'This garage could not be saved.');
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  activeView = viewFromUrl();
+  filters = { ...freshFilters(), ...navigationFilters, layout: filters.layout };
+  navigationFilters = null;
+  draw();
+  window.scrollTo(0, 0);
+});
+
+async function start() {
+  const initialId = activeId;
+  try {
+    profiles = [demo, ...await loadProfiles()];
+    const remembered = localStorage.getItem('boostbay-profile');
+    if (initialId === activeId && profiles.some((entry) => entry.id === remembered)) activeId = remembered;
+  } catch {
+    storageIssue = true;
+  }
+  draw();
+  scheduleRefresh();
+}
+
+draw();
+void start();

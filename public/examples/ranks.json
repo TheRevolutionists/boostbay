@@ -1,0 +1,7 @@
+{
+  "ranks": [
+    { "playlist": "Ranked Doubles", "rank": "Champion II", "division": "III", "mmr": 1284 },
+    { "playlist": "Ranked Standard", "rank": "Diamond III", "division": "II", "mmr": 1126 },
+    { "playlist": "Ranked Duel", "rank": "Diamond I", "division": "IV", "mmr": 918 }
+  ]
+}
