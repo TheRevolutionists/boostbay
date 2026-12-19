@@ -30,6 +30,8 @@ export function publishedPayload(input) {
   const ranks = input.ranks.slice(0, 100).map((row) => ({
     playlist: field(row?.playlist, 100), rank: field(row?.rank, 100), division: field(row?.division, 40),
     mmr: Number.isSafeInteger(row?.mmr) && row.mmr >= 0 && row.mmr <= 100000 ? row.mmr : null,
+    ...Object.fromEntries(['matches', 'winStreak'].filter((key) => Number.isSafeInteger(row?.[key]) &&
+      row[key] >= 0 && row[key] <= 1000000).map((key) => [key, row[key]])),
   })).filter((row) => row.playlist && row.rank);
 
   return {

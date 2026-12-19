@@ -1,4 +1,5 @@
 import { photoData } from '../service/index.js';
+import { catalogPicture } from './catalog.js';
 
 const maxUpload = 12 * 1024 * 1024;
 const illustrations = {
@@ -42,10 +43,13 @@ export function carryPhotos(previous, incoming) {
 export function itemPicture(item) {
   const fallback = illustrationUrl(item);
   if (photoData(item.photo)) return { url: item.photo, fallback, kind: 'Player photo' };
+  if (item.providedImage) return { url: item.providedImage, fallback, kind: 'Image from inventory file' };
   const paint = /^(none|unpainted|default|0|no\s*paint)$/i.test(item.paint) ? '' : item.paint;
   const official = officialImages.find(([name, category, shade]) =>
     normalized(name) === normalized(item.name) && category === item.category && normalized(shade) === normalized(paint));
   if (official) return { url: official[3], source: official[4], fallback, kind: 'Official Rocket League preview' };
+  const actual = catalogPicture(item);
+  if (actual) return { ...actual, fallback };
   if (item.art) return { url: `${import.meta.env.BASE_URL}images/${item.art}.webp`, fallback, kind: 'Original illustration' };
   return { url: fallback, kind: 'Category illustration' };
 }

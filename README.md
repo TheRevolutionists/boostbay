@@ -22,7 +22,7 @@ Open [localhost:5173](http://localhost:5173). Run `npm test` for parser tests or
 
 Import an existing Rocket League inventory export as CSV or JSON. [Better Inventory Export](https://github.com/Bakkes/BetterInventoryExport) CSV and JSON are supported, along with CSV files with a name or product ID column. For category and variant grouping include slot or category, quality or rarity, quantity, paint, and certification when available. Legacy export files may omit titles and specific item data.
 
-JSON can contain an array of items or an object with `inventory` or `items`, an optional `titles` array, and an optional `ranks` array. See the [example inventory](public/examples/inventory.json). Cards use official previews for catalogued variants and original category illustrations for the rest. Open any item in your local garage to upload a PNG, JPEG, WebP, or AVIF photo. The app resizes it in the browser and keeps it on future imports of the same variant.
+JSON can contain an array of items or an object with `inventory` or `items`, an optional `titles` array, and an optional `ranks` array. See the [example inventory](public/examples/inventory.json). Cards automatically match real previews from official announcements, the [itemshop.gg API](https://itemshop.gg/rocket-league/api), and the [Rocket League Wiki](https://rocketleague.fandom.com/). The browser sends the catalog the visible item names and checks exact paints before trying a labeled base-item preview. Items missing from the sources display the category illustration. An `image_url` or `thumbnail` field can supply an HTTPS image for each row in one import. The original file stays local.
 
 For Steam, enter the SteamID64 in **Tracker identifier** if the display name doesn't resolve. For Epic Games, Xbox, and PlayStation, enter the matching display name or platform handle. Nintendo Switch opens Tracker's Rocket League home page.
 
@@ -34,9 +34,11 @@ The front end runs on GitHub Pages. The [profile service](service/) is a Cloudfl
 
 ## Competitive ranks
 
-[Tracker Network says it does not provide a Rocket League developer API](https://feedback.tracker.gg/t/regarding-on-development-api/65636). Boostbay links to Rocket League Tracker for the player's public profile. The [official Rocket League Stats API](https://www.rocketleague.com/developer/stats-api?lang=en) is an in-match socket for gameplay events.
+[Tracker Network says it does not provide a Rocket League developer API](https://feedback.tracker.gg/t/regarding-on-development-api/65636). Boostbay links to Rocket League Tracker for the player's public profile. The [official Rocket League Stats API](https://www.rocketleague.com/developer/stats-api?lang=en) is an in-match socket for gameplay events. The [official player profile](https://www.rocketleague.com/news/introducing-rocket-league-match-history-and-player-profiles) shows actual playlist ranks and stats after Epic sign-in.
 
-For on-site ranks, enter a snapshot in **Rank settings**, import [JSON](public/examples/ranks.json), or connect an authorized HTTPS URL returning the same JSON format. The ranks list uses `playlist`, `rank`, optional `division`, and optional integer `mmr`. The feed must allow cross-origin requests from the app's origin. Host private provider credentials on your own backend. The browser fetch sends no cookies or credentials. Rank updates are checked when opening a configured garage and every minute while the tab is visible. A failed refresh preserves the previous ranks and displays the error.
+Choose **Import ranks** to read an English screenshot or paste the text from the official profile's Current Season playlist cards. Review the detected rows and save the snapshot. Screenshot reading runs in the browser and supports the visible ranks, divisions, skill ratings, matches played, and win streaks.
+
+You can also import [JSON](public/examples/ranks.json) or connect an authorized HTTPS URL returning the same JSON format. The ranks list uses `playlist`, `rank`, optional `division`, `mmr`, `matches`, and `winStreak`. The feed must allow cross-origin requests from the app's origin. Host private provider credentials on your own backend. The browser fetch sends no cookies or credentials. Rank updates are checked when opening a configured garage and every minute while the tab is visible. A failed refresh preserves the previous ranks and displays the error.
 
 ## GitHub Pages
 

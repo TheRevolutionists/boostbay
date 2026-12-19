@@ -80,14 +80,15 @@ export function competitive(profile, full = false, busy = false) {
     <div class="panel-heading"><div class="panel-title"><span class="heading-icon">${icon('Trophy')}</span><h2 id="rank-heading">${full ? 'Playlist ranks' : 'Competitive'}</h2></div><span class="source-pill ${profile.feed && !profile.feedError && profile.feedChecked ? 'connected' : ''}"><span class="status-dot"></span>${status}</span></div>
     ${ranks.length ? `<div class="rank-list">${ranks.map((row) => {
       const { theme, symbol } = rankBadge(row.rank);
-      return `<div class="rank-row"><div class="rank-medal ${theme}">${icon(symbol)}</div><div class="rank-label"><span>${esc(row.playlist)}</span><strong>${esc(row.rank)}</strong>${full && row.division ? `<small>${esc(row.division)}</small>` : ''}</div><div class="rating">${row.mmr === null ? '—' : number(row.mmr)}<small>MMR</small></div></div>`;
-    }).join('')}</div>` : `<p class="panel-empty">${profile.shared ? 'No playlist ranks were shared.' : 'Add your ranks or connect a rank feed to see them here.'}</p>`}
+      const rankStats = [row.division ? (/^division\b/i.test(row.division) ? row.division : `Division ${row.division}`) : '', row.matches == null ? '' : `${number(row.matches)} matches`, row.winStreak == null ? '' : `${number(row.winStreak)} win streak`].filter(Boolean).join(' · ');
+      return `<div class="rank-row"><div class="rank-medal ${theme}">${icon(symbol)}</div><div class="rank-label"><span>${esc(row.playlist)}</span><strong>${esc(row.rank)}</strong>${full && rankStats ? `<small>${esc(rankStats)}</small>` : ''}</div><div class="rating">${row.mmr === null ? '—' : number(row.mmr)}<small>MMR</small></div></div>`;
+    }).join('')}</div>` : `<p class="panel-empty">${profile.shared ? 'No playlist ranks were shared.' : 'Import your playlist ranks from your Rocket League profile.'}</p>`}
     ${profile.feedError ? `<p class="feed-message" role="status">${esc(profile.feedError)}</p>` : ''}
     ${profile.feedChecked && !profile.feedError ? `<p class="feed-message">Checked ${dateTime(profile.feedChecked)} · refreshes every minute while open</p>` : ''}
     ${!profile.feed && profile.ranksDate ? `<p class="feed-message">Snapshot saved ${dateTime(profile.ranksDate)}</p>` : ''}
     <div class="panel-actions">
       <a class="button outline tracker" href="${esc(profile.demo ? 'https://rocketleague.tracker.network/rocket-league' : trackerUrl(profile))}" target="_blank" rel="noopener noreferrer">${icon('ArrowUpRight')}Open Rocket League Tracker</a>
-      ${profile.demo || profile.shared ? (full ? '' : '<a class="text-button" href="#competitive">See playlist ranks</a>') : `<button type="button" class="text-button" data-action="ranks">${icon('Settings')}Rank settings</button>${profile.feed ? `<button type="button" class="text-button" data-action="refresh" ${busy ? 'disabled' : ''}>${icon('RefreshCw')}${busy ? 'Refreshing…' : 'Refresh now'}</button>` : ''}`}
+      ${profile.demo || profile.shared ? (full ? '' : '<a class="text-button" href="#competitive">See playlist ranks</a>') : `<button type="button" class="text-button" data-action="capture-ranks">${icon('FileUp')}Import ranks</button><button type="button" class="text-button" data-action="ranks">${icon('Settings')}Rank settings</button>${profile.feed ? `<button type="button" class="text-button" data-action="refresh" ${busy ? 'disabled' : ''}>${icon('RefreshCw')}${busy ? 'Refreshing…' : 'Refresh now'}</button>` : ''}`}
     </div>
   </section>`;
 }
@@ -142,7 +143,7 @@ export function results(profile, view, filters) {
   const pages = Math.max(1, Math.ceil(items.length / pageSize));
   const page = Math.min(pages, filters.page);
   const start = (page - 1) * pageSize;
-  return `<div class="results-meta"><span aria-live="polite">${number(items.length)} ${items.length === 1 ? 'entry' : 'entries'}</span>${filters.painted ? '<button type="button" class="clear-filter" data-action="painted">Painted only ×</button>' : ''}${profile.demo ? '' : `<button type="button" class="text-button export" data-action="export">${icon('Download')}Export CSV</button>`}</div>
+  return `<div class="results-meta"><span aria-live="polite">${number(items.length)} ${items.length === 1 ? 'entry' : 'entries'}</span>${filters.painted ? '<button type="button" class="clear-filter" data-action="painted">Painted only ×</button>' : ''}<span class="catalog-credits"></span>${profile.demo ? '' : `<button type="button" class="text-button export" data-action="export">${icon('Download')}Export CSV</button>`}</div>
     ${items.length ? `<div class="items ${filters.layout}">${items.slice(start, start + pageSize).map(itemCard).join('')}</div>` :
       `<div class="empty-state"><span class="stat-icon violet">${icon('Box')}</span><h3>${profile.items.length ? 'No matching items' : profile.shared ? 'No shared items' : 'Your garage is empty'}</h3><p>${profile.items.length ? 'Try another search or clear the filters.' : profile.shared ? 'This player profile has no shared inventory.' : 'Import an inventory to see your collection here.'}</p>${profile.shared && !profile.items.length ? '' : `<button type="button" class="button outline" data-action="${profile.items.length ? 'clear' : 'update'}">${profile.items.length ? 'Clear filters' : 'Import inventory'}</button>`}</div>`}
     ${pages > 1 ? `<nav class="pagination" aria-label="Collection pages">
@@ -154,7 +155,7 @@ function itemCard(item) {
   const theme = rarityStyle[item.rarity] || 'neutral';
   const picture = itemPicture(item);
   return `<button type="button" class="item-card ${theme}" data-action="item" data-id="${esc(item.id)}">
-    <span class="item-visual ${!item.photo && (picture.source || !item.art) ? 'catalog-art' : ''}">${photoMarkup(picture, '', true)}
+    <span class="item-visual ${!item.photo && (picture.source || !item.art) ? 'catalog-art' : ''}" title="${esc(picture.kind)}">${photoMarkup(picture, '', true)}
       <span class="item-type-icon">${itemIcon(item.category)}</span>
     ${item.quantity > 1 ? `<span class="quantity">×${number(item.quantity)}</span>` : ''}</span>
     <span class="item-copy"><span class="item-name">${esc(item.name)}</span><span class="item-sub">${esc(item.category)}${item.paint && !/^(none|default|unpainted|0)$/i.test(item.paint) ? ` <span aria-hidden="true">·</span> ${esc(item.paint)}` : ''}</span><span class="rarity"><span class="status-dot"></span>${esc(item.rarity)}</span></span>
@@ -170,7 +171,7 @@ export function itemDetail(item, editable) {
   const detail = [['Category', item.category], ['Rarity', item.rarity], ['Quantity', number(item.quantity)],
     ['Paint', item.paint], ['Certification', item.certification], ...item.details].filter(([, value]) => value);
   return `<div class="dialog-body">${photoMarkup(picture, 'dialog-art')}
-    <div class="photo-caption"><span>${esc(picture.kind)}</span>${picture.source ? `<a class="text-button" data-image-source href="${esc(picture.source)}" target="_blank" rel="noopener noreferrer">Source</a>` : ''}</div>
+    <div class="photo-caption"><span>${esc(picture.kind)}</span>${picture.source ? `<a class="text-button" data-image-source href="${esc(picture.source)}" target="_blank" rel="noopener noreferrer">${esc(picture.credit || 'Source')}</a>` : ''}</div>
     ${editable ? `<div class="item-photo-actions"><label class="button outline image-picker">${icon('ImagePlus')} ${item.photo ? 'Replace item photo' : 'Add item photo'}<input type="file" id="item-photo" data-id="${esc(item.id)}" aria-label="Item photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>
       ${item.photo ? `<button type="button" class="text-button" data-action="remove-item-photo" data-id="${esc(item.id)}">${icon('Trash2')}Remove photo</button>` : ''}
       <span class="photo-error" role="alert"></span></div>` : ''}

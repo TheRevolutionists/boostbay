@@ -13,7 +13,9 @@ import { feedUrl, maxFileSize, number, parseInventory, parseRanks, platforms } f
 import { demo } from './demo.js';
 import { deleteProfile, loadProfiles, saveProfile } from './storage.js';
 import { activity, collection, competitive, esc, header, hero, itemDetail, labels, rankOverview, results, stats } from './views.js';
-import { carryPhotos, preparePhoto } from './photos.js';
+import { carryPhotos, itemPicture, preparePhoto } from './photos.js';
+import { loadCatalog } from './catalog.js';
+import { rankPlaylist, ranksFromText } from './rank-import.js';
 import { newEditingKey, personalUrl, publishProfile, requestedProfile, sharedProfile, shareLink, unpublishProfile } from './sharing.js';
 
 const app = document.getElementById('app');
@@ -61,11 +63,50 @@ function draw() {
       </div>
     </main>
     <footer class="footer shell"><span>BOOSTBAY</span><small>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
+  void updateCatalogImages();
 }
 
 function updateResults() {
   const target = document.getElementById('results');
-  if (target) target.innerHTML = results(profile(), activeView, filters);
+  if (target) {
+    target.innerHTML = results(profile(), activeView, filters);
+    void updateCatalogImages();
+  }
+}
+
+async function updateCatalogImages() {
+  const entry = profile();
+  const items = new Map(entry.items.map((item) => [item.id, item]));
+  const visible = [...app.querySelectorAll('.item-card')].map((card) => items.get(card.dataset.id)).filter(Boolean);
+  if (!visible.length) return;
+  await loadCatalog(visible);
+  if (entry.id !== profile().id || entry.items !== profile().items) return;
+  const credits = new Map();
+  for (const card of app.querySelectorAll('.item-card')) {
+    const item = items.get(card.dataset.id);
+    const image = card.querySelector('img');
+    if (!item || !image) continue;
+    const picture = itemPicture(item);
+    if (image.dataset.failedSource === picture.url) continue;
+    if (picture.credit) credits.set(picture.credit, picture.credit === 'Data from itemshop.gg' ? picture.source : 'https://rocketleague.fandom.com/');
+    const visual = image.closest('.item-visual');
+    visual.classList.toggle('catalog-art', !item.photo && Boolean(picture.source || !item.art));
+    visual.title = picture.kind;
+    if (picture.url === image.getAttribute('src')) continue;
+    if (picture.fallback) image.dataset.imageFallback = picture.fallback;
+    else delete image.dataset.imageFallback;
+    image.src = picture.url;
+  }
+  const target = app.querySelector('.catalog-credits');
+  if (target) target.replaceChildren(...Array.from(credits, ([label, url]) => {
+    const link = document.createElement('a');
+    link.className = 'text-button';
+    link.textContent = label;
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }));
 }
 
 function updateRanks() {
@@ -177,7 +218,7 @@ async function replaceItemPhoto(id, photo) {
 
 const standardPlaylists = ['Ranked Doubles', 'Ranked Standard', 'Ranked Duel'];
 
-function rankDialog() {
+function rankDialog(showImport = false) {
   const entry = profile();
   const rows = [...entry.ranks];
   for (const playlist of standardPlaylists) {
@@ -186,6 +227,17 @@ function rankDialog() {
   openModal('Rank settings', `<form data-form="ranks">
     <div class="dialog-body">
       <p>Save a snapshot for any playlist, or connect an authorized JSON rank feed to refresh ranks every minute while this garage is open.</p>
+      <details class="rank-capture" ${showImport ? 'open' : ''}>
+        <summary>Import from Rocket League</summary>
+        <p>Open your official profile, choose Current Season, and capture the playlist cards. You can also paste their text below.</p>
+        <div class="rank-import">
+          <a class="button outline" href="https://www.rocketleague.com/signin" target="_blank" rel="noopener noreferrer">${icon('ExternalLink')}Open official profile</a>
+          <label class="button outline image-picker">${icon('ImagePlus')}Read a screenshot<input type="file" id="rank-image" accept="image/png,image/jpeg,image/webp" aria-label="Rank screenshot"></label>
+        </div>
+        <label>Paste playlist stats<textarea id="rank-paste" rows="3" maxlength="24000" placeholder="Ranked Doubles, Champion II, Division 2, Skill Rating 1107"></textarea></label>
+        <button type="button" class="text-button" data-action="parse-rank-text">${icon('FileUp')}Read pasted ranks</button>
+        <p class="rank-capture-status" role="status"></p>
+      </details>
       <label>Authorized rank feed <span class="optional">Optional</span><input name="feed" type="url" maxlength="1000" value="${esc(entry.feed)}" placeholder="https://example.com/ranks.json"></label>
       <div class="rank-import"><button type="button" class="button outline" data-action="choose-ranks">${icon('FileUp')}Load ranks JSON</button><input type="file" id="rank-file" accept=".json,application/json" hidden><a class="text-button" href="${import.meta.env.BASE_URL}examples/ranks.json" download>Example JSON</a></div>
       <div id="rank-fields">${rows.map((row) => rankFields(row)).join('')}</div>
@@ -196,7 +248,25 @@ function rankDialog() {
 }
 
 function rankFields(row = {}) {
-  return `<div class="rank-form-row"><label>Playlist<input name="playlist" maxlength="100" value="${esc(row.playlist)}" placeholder="Ranked Doubles"></label><label>Rank<input name="rank" maxlength="100" value="${esc(row.rank)}" placeholder="Champion II"></label><label>Division<input name="division" maxlength="40" value="${esc(row.division)}" placeholder="III"></label><label>MMR<input name="mmr" type="number" min="0" max="100000" step="1" value="${esc(row.mmr)}"></label></div>`;
+  return `<div class="rank-form-row"><label>Playlist<input name="playlist" maxlength="100" value="${esc(row.playlist)}" placeholder="Ranked Doubles"></label><label>Rank<input name="rank" maxlength="100" value="${esc(row.rank)}" placeholder="Champion II"></label><label>Division<input name="division" maxlength="40" value="${esc(row.division)}" placeholder="III"></label><label>MMR<input name="mmr" type="number" min="0" max="100000" step="1" value="${esc(row.mmr)}"></label>
+    <div class="rank-extra-inputs"><label>Matches<input name="matches" type="number" min="0" max="1000000" step="1" value="${esc(row.matches)}"></label><label>Win streak<input name="winStreak" type="number" min="0" max="1000000" step="1" value="${esc(row.winStreak)}"></label></div></div>`;
+}
+
+function draftRanks(form) {
+  return Array.from(form.querySelectorAll('.rank-form-row'), (row) =>
+    Object.fromEntries(Array.from(row.querySelectorAll('input'), (input) => [input.name, input.value.trim()])));
+}
+
+function fillCapturedRanks(form, incoming) {
+  if (!incoming.length) throw new Error('No playlist ranks found. Use a clear screenshot that includes the playlist names and ranks, or paste the playlist cards.');
+  const rows = new Map(draftRanks(form).filter((row) => row.playlist).map((row) => [rankPlaylist(row.playlist).toLowerCase(), row]));
+  for (const row of incoming) {
+    const id = rankPlaylist(row.playlist).toLowerCase();
+    rows.set(id, { ...rows.get(id), ...row });
+  }
+  form.querySelector('#rank-fields').innerHTML = [...rows.values()].slice(0, 100).map(rankFields).join('');
+  form.querySelector('.rank-capture-status').textContent = `${incoming.length} ${incoming.length === 1 ? 'playlist read' : 'playlists read'}. Check the values below, then save.`;
+  formMessage(form, '');
 }
 
 function setFile(file) {
@@ -272,8 +342,7 @@ async function saveRanks(form, values, entry) {
   let feed;
   try { feed = feedUrl(String(values.get('feed') || '')); }
   catch { throw new Error('Enter a valid HTTPS rank feed URL with no username, password, or fragment.'); }
-  const rows = Array.from(form.querySelectorAll('.rank-form-row'), (row) =>
-    Object.fromEntries(Array.from(row.querySelectorAll('input'), (input) => [input.name, input.value.trim()])))
+  const rows = draftRanks(form)
     .filter((row) => row.rank || row.mmr || row.division);
   const ranks = rows.length ? parseRanks(rows) : [];
   const changed = JSON.stringify(ranks) !== JSON.stringify(entry.ranks);
@@ -366,7 +435,13 @@ const actions = {
     void replaceItemPhoto(button.dataset.id, '').catch((error) => { modal.querySelector('.photo-error').textContent = error.message; });
   },
   'unpublish-confirm': () => openModal('Unpublish profile?', `<form data-form="unpublish"><div class="dialog-body"><p>The public link will stop working. You can publish again from this browser at any time.</p>${formError}</div>${footer('Unpublish profile')}</form>`),
-  ranks: rankDialog,
+  ranks: () => rankDialog(),
+  'capture-ranks': () => rankDialog(true),
+  'parse-rank-text': (button) => {
+    const form = button.closest('form');
+    try { fillCapturedRanks(form, ranksFromText(form.querySelector('#rank-paste').value)); }
+    catch (error) { form.querySelector('.rank-capture-status').textContent = error.message; }
+  },
   refresh: () => void refreshRanks(),
   export: () => exportCollection(profile()),
   close: () => modal.close(),
@@ -414,6 +489,28 @@ document.addEventListener('input', (event) => {
 document.addEventListener('change', async (event) => {
   const { id, value, files } = event.target;
   if (id === 'inventory-file') return setFile(files[0]);
+  if (id === 'rank-image') {
+    if (!files[0]) return;
+    const input = event.target;
+    const form = input.closest('form');
+    const status = form.querySelector('.rank-capture-status');
+    const submit = form.querySelector('[type="submit"]');
+    input.disabled = true;
+    submit.disabled = true;
+    status.textContent = 'Preparing the screenshot reader…';
+    try {
+      const { readRankScreenshot } = await import('./rank-ocr.js');
+      const ranks = await readRankScreenshot(files[0], (message) => { status.textContent = message; });
+      if (form.isConnected && modal.open) fillCapturedRanks(form, ranks);
+    } catch (error) {
+      status.textContent = error.message || 'The screenshot could not be read.';
+    } finally {
+      input.disabled = false;
+      input.value = '';
+      submit.disabled = false;
+    }
+    return;
+  }
   if (id === 'avatar-photo' || id === 'item-photo') {
     if (!files[0]) return;
     const input = event.target;
@@ -471,6 +568,7 @@ document.addEventListener('error', (event) => {
   if (!(event.target instanceof HTMLImageElement)) return;
   const fallback = event.target.dataset.imageFallback;
   if (!fallback) return;
+  event.target.dataset.failedSource = event.target.getAttribute('src') || '';
   delete event.target.dataset.imageFallback;
   event.target.src = fallback;
   if (event.target.closest('dialog')) {

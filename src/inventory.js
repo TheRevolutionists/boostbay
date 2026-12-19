@@ -1,4 +1,5 @@
 import Papa from 'papaparse';
+import { photoData } from '../service/index.js';
 
 export const platforms = { epic: 'Epic Games', steam: 'Steam', psn: 'PlayStation', xbl: 'Xbox', switch: 'Nintendo Switch' };
 export const categories = ['Cars', 'Decals', 'Wheels', 'Boosts', 'Goal Explosions', 'Titles', 'Toppers', 'Antennas', 'Trails', 'Paint Finishes', 'Banners', 'Avatar Borders', 'Anthems', 'Blueprints'];
@@ -7,6 +8,20 @@ export const maxFileSize = 20 * 1024 * 1024;
 
 const key = (value) => String(value).toLowerCase().replace(/[^a-z0-9]/g, '');
 const clean = (value, limit = 250) => ['string', 'number', 'boolean'].includes(typeof value) ? String(value).trim().slice(0, limit) : '';
+function importedPicture(value) {
+  const source = typeof value === 'object' ? value?.url : value;
+  const photo = photoData(source);
+  if (photo) return { photo };
+  if (typeof source !== 'string' || source.length > 1500) return {};
+  try {
+    const url = new URL(source);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      url.hostname.includes('.') && !url.hostname.endsWith('.local') && !/^[\d.]+$/.test(url.hostname)
+      ? { providedImage: url.href } : {};
+  } catch {
+    return {};
+  }
+}
 const aliases = new Map(Object.entries({
   car: 'Cars', body: 'Cars', bodies: 'Cars', carbody: 'Cars', vehicle: 'Cars', chassis: 'Cars',
   decal: 'Decals', skin: 'Decals', wheels: 'Wheels', wheel: 'Wheels',
@@ -17,6 +32,7 @@ const aliases = new Map(Object.entries({
   avatarborder: 'Avatar Borders', playeranthem: 'Anthems', anthem: 'Anthems', blueprint: 'Blueprints',
 }));
 for (const category of categories) aliases.set(key(category), category);
+export const itemCategory = (slot) => aliases.get(key(slot));
 
 const fields = [
   ['Product ID', 'productid', 'itemid', 'id'], ['Instance ID', 'instanceid'],
@@ -38,12 +54,14 @@ function normalizeItem(row, index, defaultCategory = '') {
   const blueprint = Number(get('blueprintitemid')) > 0 || Boolean(get('blueprintitem'));
   const slot = get('slot', 'itemslot', 'productslot', 'type', 'itemtype', 'category') || defaultCategory;
   const quantity = Number(get('quantity', 'amount', 'count', 'stackcount') || 1);
+  const linkedPicture = ['imageurl', 'thumbnailurl', 'thumbnail', 'image', 'photo'].map((column) => normalized.get(column)).find(Boolean);
   return {
-    id: String(index), name: name || `Product ${product}`, category: blueprint ? 'Blueprints' : (aliases.get(key(slot)) || slot || 'Uncategorized'),
+    id: String(index), name: name || `Product ${product}`, productId: product, category: blueprint ? 'Blueprints' : (itemCategory(slot) || slot || 'Uncategorized'),
     rarity: get('rarity', 'quality', 'tier') || 'Unspecified',
     paint: get('paint', 'painted', 'color', 'colour'),
     certification: get('certification', 'cert'),
     quantity: Number.isSafeInteger(quantity) && quantity >= 0 ? quantity : 1,
+    ...importedPicture(linkedPicture),
     details: fields.map(([label, ...columns]) => [label, get(...columns)]).filter(([, value]) => value),
     raw: Object.entries(entry).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value))
       .map(([label, value]) => [label.slice(0, 120), String(value).slice(0, 1000)]),
@@ -111,11 +129,19 @@ export function parseRanks(payload) {
     const rating = row?.mmr;
     const mmr = rating == null || rating === '' ? null : Number(rating);
     const division = clean(row?.division, 40);
+    const extras = {};
+    for (const field of ['matches', 'winStreak']) {
+      const value = row?.[field];
+      if (value == null || value === '') continue;
+      const count = Number(value);
+      if (!Number.isSafeInteger(count) || count < 0 || count > 1000000) throw new Error('Matches and win streak must be whole numbers.');
+      extras[field] = count;
+    }
     if (!playlist || !rank || seen.has(key(playlist)) || (mmr !== null && (!Number.isSafeInteger(mmr) || mmr < 0 || mmr > 100000))) {
       throw new Error('Each rank needs a unique playlist, a rank name, and a valid optional MMR.');
     }
     seen.add(key(playlist));
-    return { playlist, rank, mmr, division };
+    return { playlist, rank, mmr, division, ...extras };
   });
 }
 
