@@ -29,7 +29,7 @@ export function header(profile, profiles, view) {
             ${profile.demo ? '' : `<button type="button" data-action="profile">${icon('Settings')} Manage garage</button>`}
           </div>
         </details>
-        <button type="button" class="button primary top-import" data-action="import">${icon('Upload')} <span>Import inventory</span></button>
+        <button type="button" class="button primary top-import" data-action="import" aria-label="Import inventory" title="Import inventory">${icon('Upload')} <span>Import inventory</span></button>
       </div>
     </div>
   </header>`;

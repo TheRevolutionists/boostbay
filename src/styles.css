@@ -256,6 +256,7 @@ dialog::backdrop { background: #090610c7; backdrop-filter: blur(4px); }
   .hero-art { object-position: 62% center; }
   .hero::before { background: linear-gradient(90deg, #140c1de8, #140c1db5 41%, #140c1d53 89%), linear-gradient(0deg, #130d1cde 0%, transparent 55%); }
   .hero-content { padding: 28px 15px 23px; max-width: 100%; }
+  .hero-actions .button { padding-inline: 10px; }
   .hero p { max-width: 245px; }
   .hero h1 { font-size: clamp(49px, 13vw, 64px); }
   .stats { gap: 7px; margin-top: 9px; }
@@ -272,6 +273,11 @@ dialog::backdrop { background: #090610c7; backdrop-filter: blur(4px); }
   .rank-form-row { grid-template-columns: 1fr 1fr; }
   .footer { gap: 7px; }
   .footer button { font-size: 10px; }
+}
+@media (max-width: 400px) {
+  .top-import { min-width: 34px; }
+  .top-import span { display: none; }
+  .profile-menu { max-width: 132px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; scroll-behavior: auto !important; }
