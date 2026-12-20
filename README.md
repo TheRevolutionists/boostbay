@@ -1,11 +1,17 @@
 # Boostbay
 
-Boostbay is a browser-based Rocket League garage. Enter a player's name and platform, import an inventory export, and browse the items, titles, painted variants, and competitive ranks available for that account.
+Boostbay is a Rocket League coaching hub with a training roadmap, progress dashboard, shareable garage, and rank lookup. The rank roadmap covers Unranked through Supersonic Legend and uses drill targets and readiness checks to guide practice.
 
 - Create player profiles, add a bio and photo, and keep multiple garages in one browser. Reimport a file to refresh a garage's inventory.
 - Search items, filter by category and rarity, switch between list and grid, inspect export fields, and download the inventory as CSV.
 - Open the player's Rocket League Tracker profile, enter ranks manually, import a rank snapshot, or connect an authorized rank feed.
 - Private garages and their original files' fields stay in browser storage. Publishing a profile sends only the fields selected for sharing. Copy the original exports or download a CSV if you need a backup.
+
+## Coaching and accounts
+
+Choose a starting rank, preferred playlist, daily practice time, and optional skill focus. Follow the warmup, focused drill, ranked cue, and replay review in the daily plan. The training library includes Free Play exercises, replay review tasks, and credited Custom Training packs. Log completed sets and replay notes in **Progress**.
+
+Guest coaching progress is stored in the browser. **Sign in with ChatGPT** opens the account-enabled Boostbay site. This version uses managed Sites identity and stores coaching plans, logged drill sets, and replay notes per signed-in account. It runs the same interface as GitHub Pages. Garage imports stay local to the site where you uploaded them, and **Open my original garage** takes you back to the existing GitHub Pages garage.
 
 ## Run locally
 
@@ -39,6 +45,8 @@ The front end runs on GitHub Pages. The [profile service](service/) is a Cloudfl
 Choose **Import ranks** to read an English screenshot or paste the text from the official profile's Current Season playlist cards. Review the detected rows and save the snapshot. Screenshot reading runs in the browser and supports the visible ranks, divisions, skill ratings, matches played, and win streaks.
 
 You can also import [JSON](public/examples/ranks.json) or connect an authorized HTTPS URL returning the same JSON format. The ranks list uses `playlist`, `rank`, optional `division`, `mmr`, `matches`, and `winStreak`. The feed must allow cross-origin requests from the app's origin. Host private provider credentials on your own backend. The browser fetch sends no cookies or credentials. Rank updates are checked when opening a configured garage and every minute while the tab is visible. A failed refresh preserves the previous ranks and displays the error.
+
+The **Ranks** page accepts a platform and username. It offers a direct Tracker profile link and BLAST search. For in-site live results, configure an authorized `RANK_PROVIDER_URL` on the Sites Worker and set `RANK_PROVIDER_TOKEN` there if the provider requires it. The server calls that fixed HTTPS endpoint with `platform` and `username` query parameters and expects `{ "ranks": [...], "updatedAt": "optional ISO timestamp" }` using the fields above. The provider's key stays on the server. Without approved access the page shows the direct links and leaves live ranks unavailable.
 
 ## GitHub Pages
 

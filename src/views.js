@@ -15,13 +15,8 @@ const rarityStyle = {
   Limited: 'limited', Legacy: 'legacy', Uncommon: 'uncommon',
 };
 
-export function header(profile, profiles, view) {
-  return `<header class="topbar">
-    <div class="top-inner">
-      <a href="${profile.shared ? esc(personalUrl) : '#overview'}" class="logo" aria-label="Boostbay home"><span class="logo-mark">${icon('Zap')}</span><span>BOOST<span>BAY</span></span></a>
-      <nav class="navigation" aria-label="Main navigation">${Object.entries(labels).map(([id, label]) =>
-        `<a href="#${id}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
-      <div class="top-actions">
+export function header(profile, profiles, view, embedded = false) {
+  const controls = `<div class="top-actions">
         ${profile.shared ? `<a class="button primary" href="${esc(personalUrl)}">${icon('UserRoundPlus')} Create your profile</a>` : `
         <details class="profile-menu">
           <summary title="Switch profile">${avatar(profile)}<span>${profile.demo ? 'Demo garage' : esc(profile.name)}</span>${icon('ChevronDown')}</summary>
@@ -32,7 +27,14 @@ export function header(profile, profiles, view) {
           </div>
         </details>
         <button type="button" class="button primary top-import" data-action="${profile.demo ? 'import' : 'update'}" aria-label="Import inventory" title="Import inventory">${icon('Upload')} <span>Import inventory</span></button>`}
-      </div>
+      </div>`;
+  if (embedded) return controls;
+  return `<header class="topbar">
+    <div class="top-inner">
+      <a href="${profile.shared ? esc(personalUrl) : '#overview'}" class="logo" aria-label="Boostbay home"><span class="logo-mark">${icon('Zap')}</span><span>BOOST<span>BAY</span></span></a>
+      <nav class="navigation" aria-label="Main navigation">${Object.entries(labels).map(([id, label]) =>
+        `<a href="#${id}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+      ${controls}
     </div>
   </header>`;
 }

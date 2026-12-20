@@ -3,7 +3,7 @@ import {
   CircleHelp, CircleDot, CloudUpload, Download, ExternalLink, FileUp, Gem, Grid2X2, History, Layers,
   List, Package, Paintbrush, Plus, Radio, RefreshCw, Search, Settings, Shield, Sparkles, Tag, Trophy,
   Upload, UserRound, X, Zap, createElement,
-  AudioLines, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
+  AudioLines, Check, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
   Globe, ImagePlus, Link2, Medal, Palette, PanelTop, Rocket, Share2, Star,
   SwatchBook, Waves, UserRoundPlus, Trash2,
 } from 'lucide';
@@ -13,7 +13,7 @@ const icons = {
   CircleHelp, CircleDot, CloudUpload, Download, ExternalLink, FileUp, Gem, Grid2X2, History, Layers,
   List, Package, Paintbrush, Plus, Radio, RefreshCw, Search, Settings, Shield, Sparkles, Tag, Trophy,
   Upload, UserRound, X, Zap,
-  AudioLines, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
+  AudioLines, Check, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
   Globe, ImagePlus, Link2, Medal, Palette, PanelTop, Rocket, Share2, Star,
   SwatchBook, Waves, UserRoundPlus, Trash2,
 };

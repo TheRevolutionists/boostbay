@@ -7,6 +7,7 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import './styles.css';
+import './academy.css';
 import Papa from 'papaparse';
 import { icon } from './icons.js';
 import { feedUrl, maxFileSize, number, parseInventory, parseRanks, platforms } from './inventory.js';
@@ -17,6 +18,8 @@ import { carryPhotos, itemPicture, preparePhoto } from './photos.js';
 import { loadCatalog } from './catalog.js';
 import { rankPlaylist, ranksFromText } from './rank-import.js';
 import { newEditingKey, personalUrl, publishProfile, requestedProfile, sharedProfile, shareLink, unpublishProfile } from './sharing.js';
+import { academyLabels, garageNav } from './academy-views.js';
+import { createAcademy } from './academy.js';
 
 const app = document.getElementById('app');
 const freshFilters = () => ({ category: 'All items', query: '', rarity: '', sort: 'original', layout: 'grid', page: 1, painted: false });
@@ -38,10 +41,16 @@ const refreshes = new Set();
 app.insertAdjacentHTML('afterend', `<dialog id="modal" aria-labelledby="dialog-title"></dialog><div id="toast" role="status" aria-live="polite" hidden></div>`);
 const modal = document.getElementById('modal');
 const profile = () => visitingProfile || profiles.find((entry) => entry.id === activeId) || demo;
+const academy = createAcademy({ announce, draw, openModal, activeView: () => activeView });
 
 function viewFromUrl() {
   const hash = location.hash.slice(1);
-  return Object.hasOwn(labels, hash) ? hash : 'overview';
+  if (Object.hasOwn(labels, hash) || requestedProfile === null && Object.hasOwn(academyLabels, hash)) return hash;
+  return requestedProfile === null ? 'coaching' : 'overview';
+}
+
+function siteFooter() {
+  return `<footer class="footer shell"><span>BOOSTBAY</span><small>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
 }
 
 function draw() {
@@ -49,20 +58,25 @@ function draw() {
     app.innerHTML = `<main class="shell"><div class="empty-state profile-status"><span class="stat-icon violet">${icon('Globe')}</span><h1>${shareError ? 'Profile unavailable' : 'Loading profile…'}</h1>${shareError ? `<p role="alert">${esc(shareError)}</p><a class="button primary" href="${esc(personalUrl)}">Open Boostbay</a>` : ''}</div></main>`;
     return;
   }
+  if (Object.hasOwn(academyLabels, activeView)) {
+    app.innerHTML = `${academy.top(activeView)}<main class="shell" id="main">${academy.body(activeView)}</main>${siteFooter()}`;
+    return;
+  }
   const entry = profile();
   const overview = activeView === 'overview';
   const ranks = activeView === 'competitive';
   const subheading = ranks ? 'Playlist ranks and rating history' : 'Browse and filter your imported collection';
-  app.innerHTML = `${header(entry, profiles, activeView)}
+  app.innerHTML = `${entry.shared ? header(entry, profiles, activeView) : academy.top(activeView)}
     <main class="shell" id="main">
+      ${entry.shared ? '' : `<div class="garage-toolbar ${ranks ? 'ranks-toolbar' : ''}">${ranks ? '' : garageNav(activeView)}${header(entry, profiles, activeView, true)}</div>`}
       ${storageIssue ? '<p class="storage-warning" role="status">Browser storage is unavailable. Imports need IndexedDB to save your garage.</p>' : ''}
-      ${overview ? `${hero(entry)}${stats(entry)}` : `<div class="page-heading"><a href="#overview">${icon('ChevronLeft')}Garage</a><h1>${esc(labels[activeView])}</h1><p>${subheading}</p></div>`}
+      ${overview ? `${hero(entry)}${stats(entry)}` : `<div class="page-heading">${!ranks || entry.shared ? `<a href="#overview">${icon('ChevronLeft')}Garage</a>` : ''}<h1>${esc(labels[activeView])}</h1><p>${subheading}</p></div>`}
       <div class="dashboard ${ranks ? 'competitive-page' : ''}">
-        ${ranks ? `<div id="rank-main">${rankOverview(entry)}${competitive(entry, true, refreshes.has(entry.id))}</div>` : collection(entry, activeView, filters)}
+        ${ranks ? `<div>${entry.shared ? '' : academy.rankSearch(entry)}<div id="rank-main">${rankOverview(entry)}${competitive(entry, true, refreshes.has(entry.id))}</div></div>` : collection(entry, activeView, filters)}
         <aside id="dashboard-side" class="sidebar" aria-label="Garage updates">${ranks ? '' : competitive(entry, false, refreshes.has(entry.id))}${activity(entry)}</aside>
       </div>
     </main>
-    <footer class="footer shell"><span>BOOSTBAY</span><small>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
+    ${siteFooter()}`;
   void updateCatalogImages();
 }
 
@@ -466,6 +480,7 @@ const actions = {
 };
 
 document.addEventListener('click', (event) => {
+  if (academy.handleAction(event)) return;
   const action = event.target.closest('[data-action]');
   if (action?.dataset.action && actions[action.dataset.action]) {
     actions[action.dataset.action](action);
@@ -477,6 +492,12 @@ document.addEventListener('click', (event) => {
     navigate('inventory', { category: shortcut.dataset.category || 'All items', painted: Boolean(shortcut.dataset.painted) });
   }
   if (!event.target.closest('.profile-menu')) document.querySelector('.profile-menu[open]')?.removeAttribute('open');
+});
+
+document.addEventListener('submit', (event) => {
+  if (!event.target.matches('form[data-academy-form]')) return;
+  event.preventDefault();
+  void academy.submit(event.target);
 });
 
 document.addEventListener('input', (event) => {
@@ -599,6 +620,7 @@ modal.addEventListener('drop', (event) => {
 });
 
 modal.addEventListener('close', () => {
+  academy.stopTimer();
   if (priorFocus?.isConnected) priorFocus.focus();
   else document.querySelector('.profile-menu summary')?.focus();
 });
@@ -693,3 +715,4 @@ async function start() {
 
 draw();
 void start();
+if (requestedProfile === null) void academy.init();
