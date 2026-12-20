@@ -208,21 +208,13 @@ async function rankLookup(request, env, url) {
   upstream.searchParams.set('username', name);
   const headers = { Accept: 'application/json' };
   if (env.RANK_PROVIDER_TOKEN) headers.Authorization = `Bearer ${env.RANK_PROVIDER_TOKEN}`;
-  const result = await fetch(upstream, { headers, redirect: 'error', signal: AbortSignal.timeout(9000) });
+  const result = await fetch(upstream.href, { headers, redirect: 'error', signal: AbortSignal.timeout(9000) });
   if (result.status === 404) return reply(origin, { error: 'The provider could not find this player.' }, 404);
   if (!result.ok) return reply(origin, { error: 'The authorized rank provider is unavailable.' }, 502);
   const payload = await result.json();
   const ranks = publishedPayload({ name, platform, items: [], ranks: payload.ranks }).ranks;
   if (!ranks.length) return reply(origin, { error: 'The provider returned no playlist ranks.' }, 404);
   return reply(origin, { status: 'live', ranks, updatedAt: validDate(payload.updatedAt), checkedAt: new Date().toISOString() });
-}
-
-async function appAsset(request, url) {
-  const path = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-  if (!['GET', 'HEAD'].includes(request.method) || !/^(?:index\.html|mark\.svg|(?:assets|images|ocr|examples)\/[a-z0-9._/-]+)$/i.test(path) || path.includes('..')) return null;
-  const upstream = new URL(path, publicSite);
-  upstream.search = url.search;
-  return fetch(upstream, { method: request.method, redirect: 'error' });
 }
 
 async function route(request, env, ctx) {
@@ -232,8 +224,10 @@ async function route(request, env, ctx) {
   if (pathname === '/health') return reply(origin, { service: 'Boostbay' });
   if (pathname === '/api/session' || pathname === '/api/coaching') return coachingRoute(request, env, url);
   if (pathname === '/api/ranks') return rankLookup(request, env, url);
-  const app = await appAsset(request, url);
-  if (app) return app;
+  if (env.ASSETS && ['GET', 'HEAD'].includes(request.method) &&
+    /^(?:\/|\/index\.html|\/mark\.svg|\/(?:assets|images|ocr|examples)\/[a-z0-9._/-]+)$/i.test(pathname)) {
+    return env.ASSETS.fetch(request);
+  }
   const id = pathname.match(/^\/profiles\/([a-f0-9-]+)$/)?.[1];
   if (!id || !publicId.test(id)) return reply(origin, { error: 'Profile not found.' }, 404);
   if (request.method === 'OPTIONS') return reply(origin, null, allowedOrigin(origin) ? 204 : 403);

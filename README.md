@@ -52,6 +52,8 @@ The **Ranks** page accepts a platform and username. It offers a direct Tracker p
 
 The included workflow tests and builds on pull requests and publishes on pushes to `main`. In **Settings → Pages**, select **GitHub Actions** as the source. If the first push ran before Pages was enabled, run the **Build and deploy Boostbay** workflow again from Actions. A subdirectory-compatible build is configured for GitHub project Pages.
 
+Build the account site after the frontend with `npm run build --prefix service`. Its archive contains the same frontend, the Worker, and the D1 migrations. Publish that build through Sites when updating the account site.
+
 Boostbay is an independent community tool. Rocket League and its trademarks belong to their respective owners.
 
 ## Artwork
