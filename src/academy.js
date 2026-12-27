@@ -1,9 +1,12 @@
-import { coachingState } from '../service/index.js';
+import { coachingState, normalizeMatch } from '../service/index.js';
 import { accountOrigin, accountPage, academyHeader, drillDetail, renderAcademy } from './academy-views.js';
-import { drills, playlists, stages, stageIndex } from './curriculum.js';
+import { drills, playlists, stages, stageIndex, workshopMaps } from './curriculum.js';
 import { number, parseRanks, platforms, trackerUrl } from './inventory.js';
 import { esc } from './views.js';
 import { icon, rankBadge } from './icons.js';
+import { ecosystemLabels } from './ecosystem-views.js';
+import { createEcosystem } from './ecosystem.js';
+import { localDay, playlistFromText, performance } from './performance.js';
 
 const storageKey = 'boostbay-coaching-v1';
 const blast = 'https://rocketleague.blast.tv/user';
@@ -16,14 +19,15 @@ function loadGuest() {
 
 async function api(path, options = {}) {
   const response = await fetch(new URL(path, accountOrigin), {
-    cache: 'no-store', credentials: accountPage ? 'same-origin' : 'omit', signal: AbortSignal.timeout(12000), ...options,
+    cache: 'no-store', credentials: accountPage ? 'same-origin' : 'omit', signal: AbortSignal.timeout(22000), ...options,
   });
+  if (response.status === 204) return null;
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || 'The service is temporarily unavailable.');
   return payload;
 }
 
-export function createAcademy({ announce, draw, openModal, activeView }) {
+export function createAcademy({ announce, draw, openModal, activeView, getProfiles }) {
   let state = loadGuest();
   let revision = 0;
   let member = null;
@@ -36,6 +40,8 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
   let seconds = 0;
   let lookup;
   let searching = false;
+  const ecosystem = createEcosystem({ getState: () => state, getMember: () => member, getProfiles,
+    api, draw, openModal, announce, getView: activeView, save, erase });
 
   async function init() {
     if (!accountPage) return;
@@ -77,11 +83,42 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
     }
   }
 
+  async function erase() {
+    if (saving || pending) throw new Error('Wait for the current account update.');
+    saving = true;
+    try {
+      if (accountPage && accountError) throw new Error(accountError);
+      if (member) await api('/api/coaching', { method: 'DELETE' });
+      localStorage.removeItem(storageKey);
+      revision = 0;
+      state = initial();
+    } finally { saving = false; }
+  }
+
   function body(view) {
-    return renderAcademy(view, state, { skill, member, pending, error: accountError });
+    return Object.hasOwn(ecosystemLabels, view) ? ecosystem.body(view) : renderAcademy(view, state, { skill, member, pending, error: accountError });
   }
 
   function top(view) { return academyHeader(view, member); }
+
+  async function recordRankSnapshot(profile, ranks, source) {
+    const previous = state.matches.toSorted((a, b) => b.at.localeCompare(a.at));
+    const records = ranks.map((row) => normalizeMatch({ ...row, playlist: playlistFromText(row.playlist), end: row.mmr,
+      id: crypto.randomUUID(), at: new Date().toISOString(), kind: 'snapshot', profile: profile.id,
+      player: profile.handle || profile.name, source })).filter(Boolean).filter((row) => {
+      const latest = previous.find((record) => record.profile === row.profile && record.playlist === row.playlist && (record.end !== null || record.rank));
+      return !latest || latest.end !== row.end || latest.rank !== row.rank || latest.division !== row.division;
+    });
+    if (records.length && state.matches.length + records.length <= 1000) {
+      await save({ ...state, primaryProfile: state.primaryProfile || profile.id, matches: [...records, ...state.matches] });
+    }
+  }
+
+  function legacy(profile) {
+    const { wins, losses, games } = performance(state.matches.filter((row) => row.profile === profile.id));
+    return { wins, losses, games, practiceDays: new Set(state.runs.map((row) => localDay(row.at))).size,
+      matchReady: state.mastery.filter((entry) => entry.level >= 5).length };
+  }
 
   function trainingStage(drillId, requested) {
     return stages[stageIndex(requested)]?.id || state.plan?.stage || stages.find((stage) => stage.drills.includes(drillId))?.id || 'unranked';
@@ -122,6 +159,21 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
     'jump-active': () => document.getElementById('active-plan')?.scrollIntoView({ block: 'start' }),
     'jump-builder': () => document.getElementById('plan-builder')?.scrollIntoView({ block: 'start' }),
     filter: (button) => { skill = button.dataset.skill; draw(); },
+    'favorite-drill': async (button) => {
+      const id = button.dataset.drill;
+      if (!drills[id] && !workshopMaps.some((entry) => entry.id === id)) return;
+      const favorites = state.favorites.includes(id) ? state.favorites.filter((value) => id !== value) : [id, ...state.favorites];
+      await save({ ...state, favorites });
+      draw();
+      announce(favorites.includes(id) ? 'Drill saved to favorites.' : 'Drill removed from favorites.');
+    },
+    'pause-plan': async () => {
+      if (!state.plan) return;
+      const paused = !state.plan.paused;
+      await save({ ...state, plan: { ...state.plan, paused } });
+      draw();
+      announce(paused ? 'Plan paused.' : 'Plan resumed.');
+    },
     drill: (button) => {
       const drill = drills[button.dataset.drill];
       if (!drill) return;
@@ -153,8 +205,9 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
       openModal(stage.rank + ' training', `<div class="dialog-body academy-drill-detail"><h3>${esc(stage.title)}</h3><p>${esc(stage.focus)}</p><ul class="stage-preview">${stage.drills.map((id) => `<li><button class="text-button" data-academy-action="drill" data-drill="${id}" data-stage="${stage.id}">${esc(drills[id].title)}</button></li>`).join('')}</ul><h3>Readiness check</h3><p>${esc(stage.ready)}</p></div>`);
     },
     advance: async () => {
-      if (!state.plan) return;
+      if (!state.plan || state.plan.paused) return;
       const index = stageIndex(state.plan.stage);
+      if (index >= stageIndex(state.plan.target)) return;
       const stage = stages[index];
       const trained = new Set(state.runs.filter((run) => run.stage === stage.id).map((run) => run.drill));
       if (!stages[index + 1] || !stage.drills.every((id) => trained.has(id))) return;
@@ -165,6 +218,7 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
   };
 
   function handleAction(event) {
+    if (ecosystem.handle(event)) return true;
     const button = event.target.closest('[data-academy-action]');
     const action = actions[button?.dataset.academyAction];
     if (!action) return false;
@@ -193,6 +247,7 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
   }
 
   async function submit(form) {
+    if (form.hasAttribute('data-eco-form')) return ecosystem.submit(form);
     const values = new FormData(form);
     if (form.dataset.academyForm === 'lookup') {
       if (searching) return;
@@ -218,7 +273,8 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
     button.disabled = true;
     try {
       if (form.dataset.academyForm === 'plan') {
-        const plan = { stage: values.get('stage'), playlist: values.get('playlist'), minutes: Number(values.get('minutes')), focus: values.get('focus') };
+        const plan = { stage: values.get('stage'), playlist: values.get('playlist'), minutes: Number(values.get('minutes')), focus: values.get('focus'),
+          target: values.get('target'), paused: state.plan?.paused, days: values.getAll('days').map(Number) };
         await save({ ...state, plan });
         draw();
         document.getElementById('active-plan')?.scrollIntoView({ block: 'start' });
@@ -235,5 +291,5 @@ export function createAcademy({ announce, draw, openModal, activeView }) {
     finally { button.disabled = false; }
   }
 
-  return { init, body, top, handleAction, submit, rankSearch, stopTimer };
+  return { init, body, top, handleAction, submit, rankSearch, stopTimer, change: ecosystem.change, recordRankSnapshot, legacy };
 }

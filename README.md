@@ -1,83 +1,56 @@
-# Boostbay
+# The Godfather’s Academy
 
-Boostbay is a Rocket League coaching hub with a training roadmap, progress dashboard, shareable garage, and rank lookup. The rank roadmap covers Unranked through Supersonic Legend and uses drill targets and readiness checks to guide practice.
+Master the Game. Build Your Legacy.
 
-- Create player profiles, add a bio and photo, and keep multiple garages in one browser. Reimport a file to refresh a garage's inventory.
-- Search items, filter by category and rarity, switch between list and grid, inspect export fields, and download the inventory as CSV.
-- Open the player's Rocket League Tracker profile, enter ranks manually, import a rank snapshot, or connect an authorized rank feed.
-- Private garages and their original files' fields stay in browser storage. Publishing a profile sends only the fields selected for sharing. Copy the original exports or download a CSV if you need a backup.
+An independent Rocket League training and performance platform, built from the existing Boostbay project. Open the [Academy with sign-in](https://boostbay-profile-service.peacefullatch3.chatgpt.site/) or the [GitHub Pages edition](https://therevolutionists.github.io/boostbay/).
 
-## Coaching and accounts
+- **Dashboard and Ledger** support multiple player profiles, playlist ratings, results, MMR observations, season filters, a calendar, and CSV, JSON and print exports. Manual, screenshot-reviewed, CSV and replay sources have distinct labels. Only supplied ratings contribute to MMR calculations.
+- **The Academy and Training Grounds** offer an Unranked-to-Professional roadmap, playlist cues, configurable practice plans, timed drills, creator-sourced packs and maps, and evidence-based skill assessments.
+- **Replay Center** stores timestamps and extracts scoreboards locally from supported Rocket League files. Select the player you controlled to import a match result. The extraction uses [Boxcars](https://github.com/nickbabcock/boxcars).
+- **The Consigliere** prepares Ledger or practice entries from text, supports voice on compatible browsers, and offers a confirmation, history, and undo. Local mode is available without third-party AI.
+- **The Garage and Legacy** support manual inventory, item photos, car presets, and public snapshots. Existing saved garages and old public links retain their format. Players choose whether to share collection, rank, item photos, car presets, or self-reported progress totals.
+- **The Journal and Syndicate** support founder articles, draft and timed publication, bookmarks, coach applications and review, private booking requests, coach acceptance, and a member board with reporting and blocking.
 
-Choose a starting rank, preferred playlist, daily practice time, and optional skill focus. Follow the warmup, focused drill, ranked cue, and replay review in the daily plan. The training library includes Free Play exercises, replay review tasks, and credited Custom Training packs. Log completed sets and replay notes in **Progress**.
-
-Guest coaching progress is stored in the browser. **Sign in with ChatGPT** opens the account-enabled Boostbay site. This version uses managed Sites identity and stores coaching plans, logged drill sets, and replay notes per signed-in account. It runs the same interface as GitHub Pages. Garage imports stay local to the site where you uploaded them, and **Open my original garage** takes you back to the existing GitHub Pages garage.
+Private training, performance, saved player profiles, and replay metadata sync after ChatGPT sign-in. Guest progress and Garage records live on the current browser and address. Replay binaries remain on the device that added them. Public legacy profiles are snapshots that the publishing browser can update or remove.
 
 ## Run locally
 
-Use Node.js 22.12 or newer.
+Use Node.js 24 for the test suite.
 
 ```sh
 npm ci
+npm test
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). Run `npm test` for parser tests or `npm run build` for the production site in `dist/`. `npm run preview` serves the built site locally.
+Open [localhost:5173](http://localhost:5173). The Vite preview serves built assets following `npm run build`. Local development uses guest storage and the configured public API origin. Local role and database tests use in-memory SQLite.
 
-## Inventory files
+The replay parser is built separately and checked in as `public/replay-parser.wasm`. To rebuild it, install the Rust target and copy the built binary from `replay-parser/target/wasm32-unknown-unknown/release/academy_replay.wasm` to `public/replay-parser.wasm`.
 
-Import an existing Rocket League inventory export as CSV or JSON. [Better Inventory Export](https://github.com/Bakkes/BetterInventoryExport) CSV and JSON are supported, along with CSV files with a name or product ID column. For category and variant grouping include slot or category, quality or rarity, quantity, paint, and certification when available. Legacy export files may omit titles and specific item data.
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --locked --manifest-path replay-parser/Cargo.toml --release --target wasm32-unknown-unknown
+```
 
-JSON can contain an array of items or an object with `inventory` or `items`, an optional `titles` array, and an optional `ranks` array. See the [example inventory](public/examples/inventory.json). Cards automatically match real previews from official announcements, the [itemshop.gg API](https://itemshop.gg/rocket-league/api), and the [Rocket League Wiki](https://rocketleague.fandom.com/). The browser sends the catalog the visible item names and checks exact paints before trying a labeled base-item preview. Items missing from the sources display the category illustration. An `image_url` or `thumbnail` field can supply an HTTPS image for each row in one import. The original file stays local.
+## Deploy and configure
 
-For Steam, enter the SteamID64 in **Tracker identifier** if the display name doesn't resolve. For Epic Games, Xbox, and PlayStation, enter the matching display name or platform handle. Nintendo Switch opens Tracker's Rocket League home page.
+GitHub Actions tests and builds on pull requests and pushes to `main`. In GitHub repository settings, select **GitHub Actions** as the Pages deployment source.
 
-## Share a profile
+The sign-in site runs the same frontend with a Cloudflare Worker and D1. Run `npm run build` followed by `npm run build --prefix service`. Publish the service source and built archive through Sites. Keep `service/drizzle` in the release source so Sites can apply forward-only migrations. See the [release checklist](ROADMAP.md).
 
-Use **Create profile** or import an inventory. From the profile overview, choose **Share profile**, select whether to include the collection, ranks, and uploaded item photos, then publish and copy the link. Anyone with the link can view the published profile without signing in. The published profile is a snapshot. Publish updates or unpublish from the browser that manages it. Clearing that browser's site data removes its local editing key. Raw inventory fields and the rank feed URL are excluded from public snapshots.
+All runtime configuration belongs in the managed Worker environment.
 
-The front end runs on GitHub Pages. The [profile service](service/) is a Cloudflare Worker with D1 deployed through Sites. To run the front end against another compatible service, set `VITE_PROFILE_SERVICE` in the build environment.
+| Environment variable | Function |
+| --- | --- |
+| `ACADEMY_FOUNDER_EMAIL` | Grants founder tools to the matching verified ChatGPT sign-in. Keep the email in the hosting secret store. |
+| `RANK_PROVIDER_URL`, `RANK_PROVIDER_TOKEN` | Optional authorized HTTPS rank provider. It receives `platform` and `username` and returns `{ranks, updatedAt}`. The token stays server-side. |
+| `CLAUDE_ENABLED`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_DAILY_LIMIT` | Optional Claude integration. Enable only after cost approval. Each request asks for consent before sending the question and a limited progress summary. Claude tools prepare a match proposal that the player may confirm. |
+| `STRIPE_TEST_ENABLED`, `STRIPE_TEST_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_CENTS`, `STRIPE_TEST_FEE_CENTS` | Optional Stripe Connect sandbox in USD. Use a test account and route test events to `/api/stripe/webhook`. Subscribe to `checkout.session.completed`, `checkout.session.expired`, and `charge.refunded`. Hosted Checkout and onboarding collect information directly on Stripe. |
 
-## Competitive ranks
+Tracker Network offers a player page and currently provides no public developer API for Rocket League. The ranks page links to it. In-site alternatives include manual observations, CSV, browser-local screenshot recognition, and local replay results. When an authorized provider becomes available, set the fixed URL above. [Tracker Network’s API statement](https://feedback.tracker.gg/t/regarding-on-development-api/65636)
 
-[Tracker Network says it does not provide a Rocket League developer API](https://feedback.tracker.gg/t/regarding-on-development-api/65636). Boostbay links to Rocket League Tracker for the player's public profile. The [official Rocket League Stats API](https://www.rocketleague.com/developer/stats-api?lang=en) is an in-match socket for gameplay events. The [official player profile](https://www.rocketleague.com/news/introducing-rocket-league-match-history-and-player-profiles) shows actual playlist ranks and stats after Epic sign-in.
+## Sources and attribution
 
-Choose **Import ranks** to read an English screenshot or paste the text from the official profile's Current Season playlist cards. Review the detected rows and save the snapshot. Screenshot reading runs in the browser and supports the visible ranks, divisions, skill ratings, matches played, and win streaks.
+The curriculum and skill assessments are original. The general product reference was [The Next Rank](https://www.thenextrank.com/). Training cards credit individual pack authors and link to Rocket League or the map creator. The automotive backdrops and category art are original generated illustrations. `replay-parser/BOXCARS-LICENSE.txt` carries the Boxcars license.
 
-You can also import [JSON](public/examples/ranks.json) or connect an authorized HTTPS URL returning the same JSON format. The ranks list uses `playlist`, `rank`, optional `division`, `mmr`, `matches`, and `winStreak`. The feed must allow cross-origin requests from the app's origin. Host private provider credentials on your own backend. The browser fetch sends no cookies or credentials. Rank updates are checked when opening a configured garage and every minute while the tab is visible. A failed refresh preserves the previous ranks and displays the error.
-
-The **Ranks** page accepts a platform and username. It offers a direct Tracker profile link and BLAST search. For in-site live results, configure an authorized `RANK_PROVIDER_URL` on the Sites Worker and set `RANK_PROVIDER_TOKEN` there if the provider requires it. The server calls that fixed HTTPS endpoint with `platform` and `username` query parameters and expects `{ "ranks": [...], "updatedAt": "optional ISO timestamp" }` using the fields above. The provider's key stays on the server. Without approved access the page shows the direct links and leaves live ranks unavailable.
-
-## GitHub Pages
-
-The included workflow tests and builds on pull requests and publishes on pushes to `main`. In **Settings → Pages**, select **GitHub Actions** as the source. If the first push ran before Pages was enabled, run the **Build and deploy Boostbay** workflow again from Actions. A subdirectory-compatible build is configured for GitHub project Pages.
-
-Build the account site after the frontend with `npm run build --prefix service`. Its archive contains the same frontend, the Worker, and the D1 migrations. Publish that build through Sites when updating the account site.
-
-Boostbay is an independent community tool. Rocket League and its trademarks belong to their respective owners.
-
-## Artwork
-
-The built-in ImageGen tool produced the [garage backdrop](public/images/garage.webp) and six [demo item thumbnails](public/images).
-
-The [original category illustrations](public/images/items) appear when a sourced preview or uploaded photo is unavailable. Official previews are displayed from Rocket League's [Birthday Ball](https://www.rocketleague.com/news/celebrate-7-years-of-rocket-league-with-birthday-ball) and [Frosty Fest 2024](https://www.rocketleague.com/news/frosty-fest-2024-brings-chills-and-thrills-to-rocket-league) announcements.
-
-<details>
-<summary>Image generation prompts</summary>
-
-**Garage backdrop**
-
-> Generate one cinematic website background image, very wide approximately 3:1 composition, for an original high-end esports car garage dashboard. A single original graphite violet compact futuristic rally car, heavily customized with wide tires, racing aero and violet LED highlights, facing left in dramatic low front three-quarter view. Parked in a dark industrial pit garage with violet light strips, violet haze and reflections on slightly wet polished graphite concrete. Car must be fully visible and concentrated on the right hand 55% of the composition, nothing important in leftmost 42%, near-black plum gradient with faint garage atmosphere on the left to overlay HTML text. Sleek tactile photoreal 3D videogame automotive rendering, cool grayscale with violet accents, clean silhouette, strong contrast. No letters, no symbols, no branding, no watermarks, no copied game asset.
-
-**Demo item thumbnails**
-
-> Create a website inventory thumbnail sprite sheet, exactly 3 columns by 2 rows of equal cells at aspect ratio 3:2, no grid lines, no card UI, no text. In each cell place one isolated original photorealistic 3D esports garage item centered with generous 14% padding, no item touches another cell. Each cell has individual dark charcoal tinted studio backdrop with a soft centered glow and slight floor reflection. Top row left to right: 1 compact red-orange rally car with oversized rear spoiler three quarter view, warm orange glow; 2 standalone violet luminous racing wheel tilted 3/4 view, rich purple glow; 3 dark futuristic car rear booster exhaust unit with aqua blue ion plume, aqua glow. Bottom row left to right: 4 low-slung pearlescent white violet race car 3/4 view, blue violet glow; 5 folded gold checkered racing decal plate tilted diagonally, golden glow; 6 small silver and teal angular ornamental metal badge with abstract lightning motif, mint glow. High quality studio videogame product rendering, crisp silhouettes with dramatic rimlight, standalone assets with accurate item placement. All six tiles exactly equally spaced, no writing or branding, no copied game assets.
-
-</details>
-
-<details>
-<summary>Category artwork prompt</summary>
-
-> Create a perfectly aligned square 4×4 contact sheet of original 3D garage inventory art, sixteen equal square tiles on near-black charcoal backgrounds. No gutters, lettering, branding, numbers, or copied game assets. Every subject is centered within its own tile, fully visible with 18 percent breathing room. Consistent photoreal esports product studio lighting, sleek metals, dark backdrop and small vivid violet, teal or amber accents. Row 1 left to right: (1) distinct orange compact rally buggy with angular fenders and short exposed roll cage, (2) different pearl silver low-slung boxy race coupe with squared nose, (3) detached racing wheel with asymmetrical spokes and pearlescent rim, (4) ceramic booster nozzle emitting a short concentrated blue ion plume. Row 2: (5) rectangular holographic decal film with abstract thin zigzag ribbons, (6) spherical explosive burst of fiery amber and purple particles suspended against black, (7) compact sculptural trophy plate and winged abstract star for player titles, (8) shiny small novelty racing helmet topper with dark visor. Row 3: (9) slim antenna stalk with little fluorescent pennant attached, diagonal composition, (10) two luminous curled cyan and magenta trail ribbons, (11) overlapping body-paint swatches in brushed iridescent metal, (12) a horizontal acrylic nameplate with an abstract glowing wave, no text. Row 4: (13) square forged metal avatar frame with open black center, (14) a glossy vinyl record alongside angular headphones, (15) rolled-open blue engineering schematic of an entirely original car with no readable labels, (16) closed gunmetal gear crate with purple edge lights. Every object is a fresh interpretation and uses an original design. Maintain strict 4 columns and 4 rows with exact equal square cells.
-
-</details>
+Rocket League and associated marks belong to Epic Games and Psyonix.

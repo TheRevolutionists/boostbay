@@ -2,7 +2,8 @@ import Papa from 'papaparse';
 import { photoData } from '../service/index.js';
 
 export const platforms = { epic: 'Epic Games', steam: 'Steam', psn: 'PlayStation', xbl: 'Xbox', switch: 'Nintendo Switch' };
-export const categories = ['Cars', 'Decals', 'Wheels', 'Boosts', 'Goal Explosions', 'Titles', 'Toppers', 'Antennas', 'Trails', 'Paint Finishes', 'Banners', 'Avatar Borders', 'Anthems', 'Blueprints'];
+export const categories = ['Cars', 'Decals', 'Wheels', 'Boosts', 'Goal Explosions', 'Titles', 'Toppers', 'Antennas', 'Trails', 'Paint Finishes', 'Banners', 'Avatar Borders',
+  'Anthems', 'Blueprints', 'Engine Audio', 'Tournament Rewards', 'Season Rewards', 'Event Rewards', 'Legacy Items', 'Esports Items'];
 export const number = new Intl.NumberFormat('en').format;
 export const maxFileSize = 20 * 1024 * 1024;
 

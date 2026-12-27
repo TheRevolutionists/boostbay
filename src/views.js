@@ -9,7 +9,7 @@ export const art = (name) => `${import.meta.env.BASE_URL}images/${name}.webp`;
 export const date = (value) => value ? new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) : '';
 const dateTime = (value) => new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 
-export const labels = { overview: 'Overview', inventory: 'Inventory', titles: 'Titles', competitive: 'Competitive' };
+export const labels = { overview: 'The Legacy', inventory: 'Inventory', titles: 'Titles', competitive: 'Competitive ranks', presets: 'Presets' };
 const rarityStyle = {
   'Black Market': 'market', Exotic: 'exotic', Import: 'import', 'Very Rare': 'very-rare', Rare: 'rare',
   Limited: 'limited', Legacy: 'legacy', Uncommon: 'uncommon',
@@ -26,12 +26,12 @@ export function header(profile, profiles, view, embedded = false) {
             ${profile.demo ? '' : `<button type="button" data-action="profile">${icon('Settings')} Edit profile</button><button type="button" data-action="share">${icon('Share2')} Share profile</button>`}
           </div>
         </details>
-        <button type="button" class="button primary top-import" data-action="${profile.demo ? 'import' : 'update'}" aria-label="Import inventory" title="Import inventory">${icon('Upload')} <span>Import inventory</span></button>`}
+        <button type="button" class="button primary top-import" data-action="item-edit" aria-label="Add item" title="Add item">${icon('Plus')} <span>Add item</span></button>`}
       </div>`;
   if (embedded) return controls;
   return `<header class="topbar">
     <div class="top-inner">
-      <a href="${profile.shared ? esc(personalUrl) : '#overview'}" class="logo" aria-label="Boostbay home"><span class="logo-mark">${icon('Zap')}</span><span>BOOST<span>BAY</span></span></a>
+      <a href="${profile.shared ? esc(personalUrl) : '#dashboard'}" class="logo eco-logo" aria-label="The Godfather’s Academy home"><span class="logo-mark">${icon('Crown')}</span><span>The Godfather’s <span>Academy</span></span></a>
       <nav class="navigation" aria-label="Main navigation">${Object.entries(labels).map(([id, label]) =>
         `<a href="#${id}" ${id === view ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
       ${controls}
@@ -49,10 +49,10 @@ export function hero(profile) {
     <img class="hero-art" src="${art('garage')}" alt="">
     <div class="hero-content">
       <div class="hero-profile">${profile.demo ? '' : avatar(profile, 'profile-avatar')}<div class="eyebrow">${icon(profile.demo ? 'Grid2X2' : profile.shared ? 'Globe' : 'UserRound')}${profile.demo ? 'DEMO GARAGE' : esc(platforms[profile.platform].toUpperCase())}</div></div>
-      <h1 id="garage-title">${profile.demo ? 'YOUR ROCKET<br><em>LEAGUE GARAGE</em>' : `${esc(profile.name)}<br><em>GARAGE</em>`}</h1>
-      <p>${profile.demo ? 'Your cars, items, titles, and ranks in one place.' : profile.bio ? esc(profile.bio) : profile.shared ? 'Shared player profile' : profile.importedAt ? `Inventory imported ${date(profile.importedAt)}.` : 'Import an inventory to start your collection.'}</p>
+      <h1 id="garage-title">${profile.demo ? 'THE<br><em>GARAGE</em>' : `${esc(profile.name)}<br><em>THE LEGACY</em>`}</h1>
+      <p>${profile.demo ? 'A sample garage with cars, items, titles, and ranks.' : profile.bio ? esc(profile.bio) : profile.shared ? 'Shared player profile' : 'Your collection, car builds, and competitive record.'}</p>
       <div class="hero-actions">
-        ${profile.demo ? `<button type="button" class="button primary" data-action="import">${icon('Upload')}Import your inventory</button><button type="button" class="button soft" data-action="create-profile">${icon('UserRoundPlus')}Create profile</button>` :
+        ${profile.demo ? `<button type="button" class="button primary" data-action="create-profile">${icon('UserRoundPlus')}Create profile</button>` :
           profile.shared ? `<a class="button primary" href="#inventory">${icon('Grid2X2')}Browse collection</a><button type="button" class="button soft" data-action="copy-view">${icon('Link2')}Copy profile link</button>` :
           `<button type="button" class="button primary" data-action="share">${icon('Share2')}Share profile</button><button type="button" class="button soft" data-action="profile">${icon('Settings')}Edit profile</button>`}
       </div>
@@ -62,7 +62,7 @@ export function hero(profile) {
 }
 
 export function stats(profile) {
-  const { total, cars, titles, painted } = summary(profile.items);
+  const { total, cars, titles, painted } = summary(profile.items.filter((item) => !item.wishlist));
   const cards = [
     ['Package', 'Total items', total, 'All copies in your collection', 'inventory', 'violet'],
     ['CarFront', 'Car bodies', cars, 'Unique bodies', 'inventory', 'indigo'],
@@ -101,7 +101,7 @@ export function activity(profile) {
     <div class="panel-heading"><div class="panel-title"><span class="heading-icon">${icon('Activity')}</span><h2 id="activity-heading">Recent activity</h2></div></div>
     ${profile.activity.length ? `<div class="activity-list">${profile.activity.slice(0, 5).map((entry) => `<div class="activity-row">
       <span class="activity-icon ${entry.kind === 'rank' ? 'teal' : 'violet'}">${icon(entry.kind === 'rank' ? 'Trophy' : 'FileUp')}</span><span><strong>${esc(entry.title)}</strong><small>${esc(entry.detail)}${entry.date ? ` · ${date(entry.date)}` : ''}</small></span>
-      </div>`).join('')}</div>` : '<p class="panel-empty">Inventory imports and rank updates will appear here.</p>'}
+      </div>`).join('')}</div>` : '<p class="panel-empty">Garage changes and rank updates will appear here.</p>'}
   </section>`;
 }
 
@@ -124,7 +124,8 @@ export function collection(profile, view, filters) {
     <div class="toolbar">
       <label class="search">${icon('Search')}<input id="search" type="search" autocomplete="off" placeholder="${titleView ? 'Search titles…' : 'Search items…'}" value="${esc(filters.query)}" aria-label="${titleView ? 'Search titles' : 'Search items'}"></label>
       <label class="select-control rarity-select"><select id="rarity" aria-label="Filter by rarity"><option value="">All rarities</option>${rarities.map((rarity) => `<option ${filters.rarity === rarity ? 'selected' : ''}>${esc(rarity)}</option>`).join('')}</select>${icon('ChevronDown')}</label>
-      <label class="select-control sort">${icon('ArrowDownUp')}<select id="sort" aria-label="Sort collection"><option value="original">File order</option><option value="name" ${filters.sort === 'name' ? 'selected' : ''}>Name A–Z</option><option value="quantity" ${filters.sort === 'quantity' ? 'selected' : ''}>Quantity</option><option value="rarity" ${filters.sort === 'rarity' ? 'selected' : ''}>Rarity</option></select>${icon('ChevronDown')}</label>
+      ${!profile.shared ? `<label class="select-control"><select id="collection-scope" aria-label="Collection view">${Object.entries({ '': 'Owned items', combined: 'All my garages', favorite: 'Favorites', wishlist: 'Wishlist' }).map(([id, label]) => `<option value="${id}" ${filters.collectionScope === id ? 'selected' : ''}>${label}</option>`).join('')}</select>${icon('ChevronDown')}</label>` : ''}
+      <label class="select-control sort">${icon('ArrowDownUp')}<select id="sort" aria-label="Sort collection"><option value="original">Saved order</option><option value="name" ${filters.sort === 'name' ? 'selected' : ''}>Name A–Z</option><option value="quantity" ${filters.sort === 'quantity' ? 'selected' : ''}>Quantity</option><option value="rarity" ${filters.sort === 'rarity' ? 'selected' : ''}>Rarity</option></select>${icon('ChevronDown')}</label>
     </div>
     <div id="results">${results(profile, view, filters)}</div>
   </section>`;
@@ -135,6 +136,8 @@ export function results(profile, view, filters) {
   const category = view === 'titles' ? 'Titles' : filters.category;
   const items = profile.items.filter((item) =>
     (category === 'All items' || item.category === category) &&
+    (filters.collectionScope === 'wishlist' ? item.wishlist : !item.wishlist) &&
+    (filters.collectionScope !== 'favorite' || item.favorite) &&
     (!filters.rarity || item.rarity === filters.rarity) &&
     (!filters.painted || (item.paint && !/^(none|unpainted|default|0|no\s*paint)$/i.test(item.paint))) &&
     (!search || [item.name, item.category, item.rarity, item.paint, item.certification].some((field) => field.toLowerCase().includes(search))));
@@ -147,7 +150,7 @@ export function results(profile, view, filters) {
   const start = (page - 1) * pageSize;
   return `<div class="results-meta"><span aria-live="polite">${number(items.length)} ${items.length === 1 ? 'entry' : 'entries'}</span>${filters.painted ? '<button type="button" class="clear-filter" data-action="painted">Painted only ×</button>' : ''}<span class="catalog-credits"></span>${profile.demo ? '' : `<button type="button" class="text-button export" data-action="export">${icon('Download')}Export CSV</button>`}</div>
     ${items.length ? `<div class="items ${filters.layout}">${items.slice(start, start + pageSize).map(itemCard).join('')}</div>` :
-      `<div class="empty-state"><span class="stat-icon violet">${icon('Box')}</span><h3>${profile.items.length ? 'No matching items' : profile.shared ? 'No shared items' : 'Your garage is empty'}</h3><p>${profile.items.length ? 'Try another search or clear the filters.' : profile.shared ? 'This player profile has no shared inventory.' : 'Import an inventory to see your collection here.'}</p>${profile.shared && !profile.items.length ? '' : `<button type="button" class="button outline" data-action="${profile.items.length ? 'clear' : 'update'}">${profile.items.length ? 'Clear filters' : 'Import inventory'}</button>`}</div>`}
+      `<div class="empty-state"><span class="stat-icon violet">${icon('Box')}</span><h3>${profile.items.length ? 'No matching items' : profile.shared ? 'No shared items' : 'Your garage is empty'}</h3><p>${profile.items.length ? 'Try another search or clear the filters.' : profile.shared ? 'This player profile has no shared inventory.' : 'Add an item to start your collection.'}</p>${profile.shared && !profile.items.length ? '' : `<button type="button" class="button outline" data-action="${profile.items.length ? 'clear' : 'item-edit'}">${profile.items.length ? 'Clear filters' : 'Add item'}</button>`}</div>`}
     ${pages > 1 ? `<nav class="pagination" aria-label="Collection pages">
       <button type="button" class="button outline" data-action="page" data-page="${page - 1}" ${page === 1 ? 'disabled' : ''}>${icon('ChevronLeft')}Previous</button><span>${page} / ${pages}</span><button type="button" class="button outline" data-action="page" data-page="${page + 1}" ${page === pages ? 'disabled' : ''}>Next${icon('ChevronRight')}</button>
     </nav>` : ''}`;
@@ -160,7 +163,7 @@ function itemCard(item) {
     <span class="item-visual ${!item.photo && (picture.source || !item.art) ? 'catalog-art' : ''}" title="${esc(picture.kind)}">${photoMarkup(picture, '', true)}
       <span class="item-type-icon">${itemIcon(item.category)}</span>
     ${item.quantity > 1 ? `<span class="quantity">×${number(item.quantity)}</span>` : ''}</span>
-    <span class="item-copy"><span class="item-name">${esc(item.name)}</span><span class="item-sub">${esc(item.category)}${item.paint && !/^(none|default|unpainted|0)$/i.test(item.paint) ? ` <span aria-hidden="true">·</span> ${esc(item.paint)}` : ''}</span><span class="rarity"><span class="status-dot"></span>${esc(item.rarity)}</span></span>
+    <span class="item-copy"><span class="item-name">${esc(item.name)}</span><span class="item-sub">${esc(item.account || item.category)}${item.paint && !/^(none|default|unpainted|0)$/i.test(item.paint) ? ` <span aria-hidden="true">·</span> ${esc(item.paint)}` : ''}</span><span class="rarity"><span class="status-dot"></span>${esc(item.rarity)}</span></span>
   </button>`;
 }
 
@@ -174,7 +177,7 @@ export function itemDetail(item, editable) {
     ['Paint', item.paint], ['Certification', item.certification], ...item.details].filter(([, value]) => value);
   return `<div class="dialog-body">${photoMarkup(picture, 'dialog-art')}
     <div class="photo-caption"><span>${esc(picture.kind)}</span>${picture.source ? `<a class="text-button" data-image-source href="${esc(picture.source)}" target="_blank" rel="noopener noreferrer">${esc(picture.credit || 'Source')}</a>` : ''}</div>
-    ${editable ? `<div class="item-photo-actions"><label class="button outline image-picker">${icon('ImagePlus')} ${item.photo ? 'Replace item photo' : 'Add item photo'}<input type="file" id="item-photo" data-id="${esc(item.id)}" aria-label="Item photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+    ${editable ? `<div class="item-photo-actions"><button type="button" class="button outline" data-action="item-edit" data-id="${esc(item.id)}">${icon('Settings')}Edit item</button><label class="button outline image-picker">${icon('ImagePlus')} ${item.photo ? 'Replace item photo' : 'Add item photo'}<input type="file" id="item-photo" data-id="${esc(item.id)}" aria-label="Item photo" accept="image/jpeg,image/png,image/webp,image/avif"></label>
       ${item.photo ? `<button type="button" class="text-button" data-action="remove-item-photo" data-id="${esc(item.id)}">${icon('Trash2')}Remove photo</button>` : ''}
       <span class="photo-error" role="alert"></span></div>` : ''}
     <dl class="item-details">${detail.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>

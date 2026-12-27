@@ -43,8 +43,10 @@ export async function sharedProfile(id) {
 export function publishProfile(entry, options) {
   const payload = publishedPayload({
     ...entry,
-    items: options.inventory ? entry.items.map((item) => options.photos ? item : { ...item, photo: '' }) : [],
+    items: options.inventory ? entry.items.filter((item) => !item.wishlist).map((item) => options.photos ? item : { ...item, photo: '' }) : [],
     ranks: options.ranks ? entry.ranks : [],
+    presets: options.presets ? entry.presets || [] : undefined,
+    legacy: options.legacy ? entry.legacy : undefined,
   });
   const body = JSON.stringify(payload);
   if (new TextEncoder().encode(body).byteLength > maxPublicBytes) {

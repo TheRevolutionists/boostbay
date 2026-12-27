@@ -8,27 +8,28 @@ import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import './styles.css';
 import './academy.css';
+import './ecosystem.css';
 import Papa from 'papaparse';
 import { icon } from './icons.js';
-import { feedUrl, maxFileSize, number, parseInventory, parseRanks, platforms } from './inventory.js';
+import { categories, feedUrl, maxFileSize, number, parseRanks, platforms } from './inventory.js';
 import { demo } from './demo.js';
 import { deleteProfile, loadProfiles, saveProfile } from './storage.js';
 import { activity, collection, competitive, esc, header, hero, itemDetail, labels, rankOverview, results, stats } from './views.js';
-import { carryPhotos, itemPicture, preparePhoto } from './photos.js';
-import { loadCatalog } from './catalog.js';
+import { preparePhoto } from './photos.js';
+import { normalizePreset, presetParts } from '../service/index.js';
+import { input, pane, title } from './ecosystem-views.js';
 import { rankPlaylist, ranksFromText } from './rank-import.js';
 import { newEditingKey, personalUrl, publishProfile, requestedProfile, sharedProfile, shareLink, unpublishProfile } from './sharing.js';
 import { academyLabels, garageNav } from './academy-views.js';
 import { createAcademy } from './academy.js';
 
 const app = document.getElementById('app');
-const freshFilters = () => ({ category: 'All items', query: '', rarity: '', sort: 'original', layout: 'grid', page: 1, painted: false });
+const freshFilters = () => ({ category: 'All items', query: '', rarity: '', sort: 'original', layout: 'grid', page: 1, painted: false, collectionScope: '' });
 let filters = freshFilters();
 let profiles = [demo];
 let activeId = 'demo';
 let activeView = viewFromUrl();
 let navigationFilters = null;
-let chosenFile = null;
 let avatarDraft = '';
 let toastTimer;
 let priorFocus;
@@ -41,86 +42,54 @@ const refreshes = new Set();
 app.insertAdjacentHTML('afterend', `<dialog id="modal" aria-labelledby="dialog-title"></dialog><div id="toast" role="status" aria-live="polite" hidden></div>`);
 const modal = document.getElementById('modal');
 const profile = () => visitingProfile || profiles.find((entry) => entry.id === activeId) || demo;
-const academy = createAcademy({ announce, draw, openModal, activeView: () => activeView });
+const garageView = () => filters.collectionScope === 'combined' ? { ...profile(), combined: true, items: profiles.filter((entry) => !entry.demo).flatMap((entry) =>
+  entry.items.map((item) => ({ ...item, id: entry.id + '/' + item.id, account: entry.name }))) } : profile();
+const academy = createAcademy({ announce, draw, openModal, activeView: () => activeView, getProfiles: () => profiles });
 
 function viewFromUrl() {
   const hash = location.hash.slice(1);
   if (Object.hasOwn(labels, hash) || requestedProfile === null && Object.hasOwn(academyLabels, hash)) return hash;
-  return requestedProfile === null ? 'coaching' : 'overview';
+  return requestedProfile === null ? 'dashboard' : 'overview';
 }
 
 function siteFooter() {
-  return `<footer class="footer shell"><span>BOOSTBAY</span><small>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Import help</button></footer>`;
+  return `<footer class="footer shell"><span>THE GODFATHER’S ACADEMY</span><small>An independent Rocket League companion. Rocket League and associated marks belong to Epic Games and Psyonix.</small><button type="button" class="text-button" data-action="help">${icon('CircleHelp')}Garage help</button></footer>`;
 }
+
+const companion = (view) => requestedProfile === null && view !== 'consigliere' ? `<a class="eco-float" href="#consigliere" aria-label="Open The Consigliere">${icon('MessageCircle')}<span>Consigliere</span></a>` : '';
 
 function draw() {
   if (requestedProfile !== null && !visitingProfile) {
-    app.innerHTML = `<main class="shell"><div class="empty-state profile-status"><span class="stat-icon violet">${icon('Globe')}</span><h1>${shareError ? 'Profile unavailable' : 'Loading profile…'}</h1>${shareError ? `<p role="alert">${esc(shareError)}</p><a class="button primary" href="${esc(personalUrl)}">Open Boostbay</a>` : ''}</div></main>`;
+    app.innerHTML = `<main class="shell"><div class="empty-state profile-status"><span class="stat-icon violet">${icon('Globe')}</span><h1>${shareError ? 'Profile unavailable' : 'Loading profile…'}</h1>${shareError ? `<p role="alert">${esc(shareError)}</p><a class="button primary" href="${esc(personalUrl)}">Open The Academy</a>` : ''}</div></main>`;
     return;
   }
   if (Object.hasOwn(academyLabels, activeView)) {
-    app.innerHTML = `${academy.top(activeView)}<main class="shell" id="main">${academy.body(activeView)}</main>${siteFooter()}`;
+    app.innerHTML = `${academy.top(activeView)}<main class="shell" id="main" tabindex="-1">${academy.body(activeView)}</main>${siteFooter()}${companion(activeView)}`;
     return;
   }
   const entry = profile();
   const overview = activeView === 'overview';
   const ranks = activeView === 'competitive';
-  const subheading = ranks ? 'Playlist ranks and rating history' : 'Browse and filter your imported collection';
+  const presets = activeView === 'presets';
+  const subheading = ranks ? 'Playlist ranks and rating history' : 'Browse and filter your collection';
   app.innerHTML = `${entry.shared ? header(entry, profiles, activeView) : academy.top(activeView)}
-    <main class="shell" id="main">
-      ${entry.shared ? '' : `<div class="garage-toolbar ${ranks ? 'ranks-toolbar' : ''}">${ranks ? '' : garageNav(activeView)}${header(entry, profiles, activeView, true)}</div>`}
-      ${storageIssue ? '<p class="storage-warning" role="status">Browser storage is unavailable. Imports need IndexedDB to save your garage.</p>' : ''}
-      ${overview ? `${hero(entry)}${stats(entry)}` : `<div class="page-heading">${!ranks || entry.shared ? `<a href="#overview">${icon('ChevronLeft')}Garage</a>` : ''}<h1>${esc(labels[activeView])}</h1><p>${subheading}</p></div>`}
+    <main class="shell" id="main" tabindex="-1">
+      ${entry.shared ? '' : `<div class="garage-toolbar">${garageNav(activeView)}${header(entry, profiles, activeView, true)}</div>`}
+      ${storageIssue ? '<p class="storage-warning" role="status">Browser storage is unavailable. The Garage uses IndexedDB to save your collection.</p>' : ''}
+      ${presets ? presetGallery(entry) : `${overview ? `${hero(entry)}${stats(entry)}${publicAchievements(entry)}` : `<div class="page-heading">${entry.shared ? `<a href="#overview">${icon('ChevronLeft')}Legacy</a>` : ''}<h1>${esc(labels[activeView])}</h1><p>${subheading}</p></div>`}
       <div class="dashboard ${ranks ? 'competitive-page' : ''}">
-        ${ranks ? `<div>${entry.shared ? '' : academy.rankSearch(entry)}<div id="rank-main">${rankOverview(entry)}${competitive(entry, true, refreshes.has(entry.id))}</div></div>` : collection(entry, activeView, filters)}
+        ${ranks ? `<div>${entry.shared ? '' : academy.rankSearch(entry)}<div id="rank-main">${rankOverview(entry)}${competitive(entry, true, refreshes.has(entry.id))}</div><a class="button outline" href="#ledger" ${entry.shared ? 'hidden' : ''}>Open rating history in The Ledger</a></div>` : collection(garageView(), activeView, filters)}
         <aside id="dashboard-side" class="sidebar" aria-label="Garage updates">${ranks ? '' : competitive(entry, false, refreshes.has(entry.id))}${activity(entry)}</aside>
-      </div>
+      </div>`}
     </main>
-    ${siteFooter()}`;
-  void updateCatalogImages();
+    ${siteFooter()}${companion(activeView)}`;
 }
 
 function updateResults() {
   const target = document.getElementById('results');
   if (target) {
-    target.innerHTML = results(profile(), activeView, filters);
-    void updateCatalogImages();
+    target.innerHTML = results(garageView(), activeView, filters);
   }
-}
-
-async function updateCatalogImages() {
-  const entry = profile();
-  const items = new Map(entry.items.map((item) => [item.id, item]));
-  const visible = [...app.querySelectorAll('.item-card')].map((card) => items.get(card.dataset.id)).filter(Boolean);
-  if (!visible.length) return;
-  await loadCatalog(visible);
-  if (entry.id !== profile().id || entry.items !== profile().items) return;
-  const credits = new Map();
-  for (const card of app.querySelectorAll('.item-card')) {
-    const item = items.get(card.dataset.id);
-    const image = card.querySelector('img');
-    if (!item || !image) continue;
-    const picture = itemPicture(item);
-    if (image.dataset.failedSource === picture.url) continue;
-    if (picture.credit) credits.set(picture.credit, picture.credit === 'Data from itemshop.gg' ? picture.source : 'https://rocketleague.fandom.com/');
-    const visual = image.closest('.item-visual');
-    visual.classList.toggle('catalog-art', !item.photo && Boolean(picture.source || !item.art));
-    visual.title = picture.kind;
-    if (picture.url === image.getAttribute('src')) continue;
-    if (picture.fallback) image.dataset.imageFallback = picture.fallback;
-    else delete image.dataset.imageFallback;
-    image.src = picture.url;
-  }
-  const target = app.querySelector('.catalog-credits');
-  if (target) target.replaceChildren(...Array.from(credits, ([label, url]) => {
-    const link = document.createElement('a');
-    link.className = 'text-button';
-    link.textContent = label;
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    return link;
-  }));
 }
 
 function updateRanks() {
@@ -160,24 +129,63 @@ function profileFields(entry = {}) {
     <label>Tracker identifier <span class="optional">Optional</span><input name="handle" maxlength="120" value="${esc(entry.handle)}" placeholder="Platform handle or ID"></label></div>`;
 }
 
-function importDialog(update = false) {
-  const entry = update ? profile() : null;
-  chosenFile = null;
-  openModal(update ? 'Update inventory' : 'Import inventory', `<form data-form="import" data-update="${update}">
-    <div class="dialog-body">
-      <p>${update ? `Replace the inventory for <strong>${esc(entry.name)}</strong> with a new export.` : 'Enter the account name and add a Rocket League inventory export.'}</p>
-      ${update ? '' : profileFields()}
-      <label id="file-drop" class="file-drop">${icon('CloudUpload')}<strong id="file-name">Choose or drop an inventory file</strong><small>CSV or JSON · up to 20 MB</small><input id="inventory-file" type="file" accept=".csv,.json,text/csv,application/json" aria-label="Inventory file"></label>
-      <div class="import-note">${icon('Shield')} Your inventory stays in this browser.</div>
-      ${formError}
-    </div>${footer(update ? 'Update collection' : 'Import garage')}
-  </form>`);
+const garageButton = (command, name, symbol, id = '') => `<button type="button" class="button outline" data-action="${command}" data-id="${esc(id)}">${icon(symbol)}${esc(name)}</button>`;
+const colorLabels = { bluePrimary: 'Blue team primary', blueAccent: 'Blue team accent', orangePrimary: 'Orange team primary', orangeAccent: 'Orange team accent' };
+
+function manualItem(id) {
+  const entry = profile();
+  if (entry.shared) return;
+  if (entry.demo) return manageDialog(true, 'item');
+  const row = entry.items.find((item) => item.id === id) || {};
+  const attributes = new Map(row.details || []);
+  const options = [...new Set([...categories, row.category].filter(Boolean))];
+  openModal(row.id ? 'Edit garage item' : 'Add garage item', `<form data-form="item-edit" data-id="${esc(row.id)}"><div class="dialog-body eco-dialog">
+    ${input('name', 'Item name', 'maxlength="150" required autofocus', row.name)}<div class="eco-fields">
+    <label>Category<select name="category">${options.map((category) => `<option ${(row.category || (activeView === 'titles' ? 'Titles' : 'Cars')) === category ? 'selected' : ''}>${esc(category)}</option>`).join('')}</select></label>
+    ${input('rarity', 'Rarity', 'maxlength="90"', row.rarity)}${input('paint', 'Paint', 'maxlength="70"', row.paint)}
+    ${input('certification', 'Certification', 'maxlength="90"', row.certification)}${input('quantity', 'Quantity', 'type="number" min="1" max="99999" required', row.quantity || 1)}
+    ${input('series', 'Series or collection', 'maxlength="100"', attributes.get('Series'))}
+    ${input('acquired', 'Acquired on', 'type="date"', attributes.get('Acquisition date'))}<label>Item photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>
+    </div><label>Notes<textarea name="notes" rows="3" maxlength="450">${esc(attributes.get('Notes'))}</textarea></label>
+    <div class="eco-controls"><label class="eco-checkbox"><input type="checkbox" name="favorite" ${row.favorite ? 'checked' : ''}> Favorite</label>
+    <label class="eco-checkbox"><input type="checkbox" name="wishlist" ${row.wishlist ? 'checked' : ''}> Wishlist</label></div>${formError}
+    ${row.id ? garageButton('item-remove', 'Remove item', 'Trash2', row.id) : ''}</div>${footer('Save item')}</form>`);
 }
 
-function manageDialog(create = false) {
+function publicAchievements(entry) {
+  const data = entry.legacy || (!entry.demo && !entry.shared ? academy.legacy(entry) : null);
+  if (!data || !(data.games || data.practiceDays || data.matchReady)) return '';
+  return pane(entry.shared ? 'Self-reported accomplishments' : 'Legacy overview', `<div class="eco-metrics">${[
+    ['Games recorded', data.games], ['Wins–losses', `${data.wins}–${data.losses}`], ['Practice days', data.practiceDays], ['Match-ready skills', data.matchReady],
+  ].map(([label, value]) => `<div class="eco-metric"><small>${label}</small><strong>${value}</strong></div>`).join('')}</div>`, 'Award', 'eco-garage-summary');
+}
+
+function presetGallery(entry) {
+  return `${title('Car presets', 'Save car builds, team colors, and screenshots.', entry.shared ? '' : garageButton('preset', 'New preset', 'Plus'))}
+    <div class="eco-grid eco-skill-grid">${(entry.presets || []).map((row) => pane(row.title, `
+      ${row.photo ? `<img class="eco-preset-photo" src="${esc(row.photo)}" alt="${esc(row.title)} screenshot" loading="lazy">` : ''}
+      <dl class="item-details">${Object.entries(row.parts).filter(([, value]) => value).map(([key, value]) => `<div><dt>${presetParts[key]}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+      <div class="eco-controls">${Object.entries(row.colors).filter(([, color]) => color).map(([key, color]) => `<span class="eco-swatch" title="${colorLabels[key]} ${esc(color)}" style="--swatch:${esc(color)}" aria-label="${colorLabels[key]} ${esc(color)}"></span>`).join('')}</div>
+      ${entry.shared ? '' : garageButton('preset', 'Edit preset', 'Settings', row.id)}`, 'CarFront')).join('') ||
+    '<p class="eco-empty">This garage has no saved presets yet.</p>'}</div>`;
+}
+
+function presetDialog(id) {
+  const entry = profile();
+  if (entry.shared) return;
+  if (entry.demo) return manageDialog(true, 'preset');
+  const row = entry.presets?.find((preset) => preset.id === id) || {};
+  openModal(row.id ? 'Edit car preset' : 'New car preset', `<form data-form="preset" data-id="${esc(row.id)}"><div class="dialog-body eco-dialog">
+    ${input('title', 'Preset name', 'required maxlength="80" autofocus', row.title)}<div class="eco-fields">${Object.entries(presetParts).map(([key, label]) => input(key, label, 'maxlength="80"', row.parts?.[key])).join('')}
+    ${Object.entries(colorLabels).map(([key, label]) => input(key, label, 'type="color"', row.colors?.[key] || (key.startsWith('blue') ? '#24457c' : '#a5461e'))).join('')}
+    </div><label>Screenshot<input name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif"></label>${row.photo ? '<label class="eco-checkbox"><input type="checkbox" name="removePhoto"> Remove current screenshot</label>' : ''}
+    ${row.id ? garageButton('preset-remove', 'Remove preset', 'Trash2', row.id) : ''}${formError}</div>${footer('Save preset')}</form>`);
+}
+
+function manageDialog(create = false, next = '') {
   const entry = create ? {} : profile();
   avatarDraft = entry.avatar || '';
-  openModal(create ? 'Create player profile' : 'Edit player profile', `<form data-form="profile" data-create="${create}"><div class="dialog-body">
+  openModal(create ? 'Create player profile' : 'Edit player profile', `<form data-form="profile" data-create="${create}" data-next="${next}"><div class="dialog-body">
     ${profileFields(entry)}
     <label>Bio <span class="optional">Optional</span><textarea name="bio" rows="3" maxlength="280" placeholder="Tell players about your garage">${esc(entry.bio)}</textarea></label>
     <div class="avatar-form"><span id="avatar-preview" class="avatar profile-avatar">${avatarDraft ? `<img src="${esc(avatarDraft)}" alt="Profile photo">` : icon('UserRound')}</span>
@@ -203,6 +211,8 @@ function shareDialog() {
       <label><input type="checkbox" name="inventory" ${saved.inventory ? 'checked' : ''}>Collection and titles</label>
       <label><input type="checkbox" name="ranks" ${saved.ranks ? 'checked' : ''}>Current rank snapshot</label>
       <label><input type="checkbox" name="photos" ${saved.photos ? 'checked' : ''}>Item photos you added</label>
+      <label><input type="checkbox" name="presets" ${saved.presets ? 'checked' : ''}>Car presets and screenshots</label>
+      <label><input type="checkbox" name="legacy" ${saved.legacy ? 'checked' : ''}>Self-reported match and practice totals</label>
     </div>
     ${entry.sharedAt ? `<label>Public profile link<div class="link-field"><input id="public-link" value="${esc(shareLink(entry.id))}" readonly aria-label="Public profile link"><button type="button" class="button outline" data-action="copy-share">${icon('Copy')}Copy</button></div></label><div class="share-links"><a class="text-button" href="${esc(shareLink(entry.id))}" target="_blank" rel="noopener noreferrer">${icon('ExternalLink')}Open public profile</a><button type="button" class="text-button danger" data-action="unpublish-confirm">${icon('Trash2')}Unpublish</button></div>` : ''}
     ${formError}</div>${footer(entry.sharedAt ? 'Update public profile' : 'Publish profile')}</form>`);
@@ -283,12 +293,6 @@ function fillCapturedRanks(form, incoming) {
   formMessage(form, '');
 }
 
-function setFile(file) {
-  chosenFile = file || null;
-  const label = document.getElementById('file-name');
-  if (label) label.textContent = chosenFile?.name || 'Choose or drop an inventory file';
-}
-
 function formMessage(form, message) {
   const target = form.querySelector('.form-error');
   target.hidden = !message;
@@ -330,28 +334,6 @@ function accountFields(values) {
   return { name, platform, handle: String(values.get('handle') || '').trim() };
 }
 
-async function importCollection(form, values, previous) {
-  const file = chosenFile;
-  if (!file || !/\.(csv|json)$/i.test(file.name)) throw new Error('Choose a CSV or JSON inventory file.');
-  if (file.size > maxFileSize) throw new Error('The inventory file exceeds the 20 MB limit.');
-  const parsed = parseInventory(await file.text(), file.name);
-  const fields = previous ? { name: previous.name, platform: previous.platform, handle: previous.handle } : accountFields(values);
-  const entry = previous || profiles.find((candidate) => !candidate.demo && candidate.platform === fields.platform &&
-    (candidate.handle || candidate.name).toLowerCase() === (fields.handle || fields.name).toLowerCase());
-  const latest = profiles.find((candidate) => candidate.id === entry?.id) || entry;
-  const imported = {
-    ...latest, ...fields, id: latest?.id || crypto.randomUUID(),
-    items: carryPhotos(latest?.items || [], parsed.items), importedAt: new Date().toISOString(),
-    ranks: parsed.ranks.length && !latest?.feed ? parsed.ranks : latest?.ranks || [],
-    ranksDate: parsed.ranks.length && !latest?.feed ? new Date().toISOString() : latest?.ranksDate,
-    activity: log(latest || { activity: [] }, 'inventory', latest ? 'Inventory updated' : 'Inventory imported', `${number(parsed.items.length)} item entries`),
-  };
-  await keep(imported);
-  useProfile(imported.id);
-  navigate('overview');
-  announce(`${number(parsed.items.length)} entries imported.${parsed.skipped ? ` ${number(parsed.skipped)} empty rows skipped.` : ''}`);
-}
-
 async function saveRanks(form, values, entry) {
   let feed;
   try { feed = feedUrl(String(values.get('feed') || '')); }
@@ -367,6 +349,10 @@ async function saveRanks(form, values, entry) {
   });
   updateRanks();
   scheduleRefresh();
+  if (changed && ranks.length) {
+    try { await academy.recordRankSnapshot(entry, ranks, form.dataset.rankSource || 'manual'); }
+    catch { return announce('Garage ranks saved. The Ledger could not sync the snapshot.'); }
+  }
   announce('Rank settings saved.');
 }
 
@@ -420,24 +406,27 @@ function scheduleRefresh() {
 }
 
 function exportCollection(entry) {
-  const fields = ['Name', 'Category', 'Rarity', 'Paint', 'Certification', 'Quantity'];
+  const fields = ['Name', 'Category', 'Rarity', 'Paint', 'Certification', 'Quantity', 'Account', 'Favorite', 'Wishlist'];
   const extras = [...new Set(entry.items.flatMap((item) => item.details.map(([label]) => label)))];
   const data = entry.items.map((item) => {
     const details = new Map(item.details);
-    return [item.name, item.category, item.rarity, item.paint, item.certification, item.quantity, ...extras.map((label) => details.get(label) || '')];
+    return [item.name, item.category, item.rarity, item.paint, item.certification, item.quantity, item.account || entry.name,
+      item.favorite ? 'Yes' : '', item.wishlist ? 'Yes' : '', ...extras.map((label) => details.get(label) || '')];
   });
   const url = URL.createObjectURL(new Blob([Papa.unparse({ fields: [...fields, ...extras], data }, { escapeFormulae: true })], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'boostbay-inventory.csv';
+  link.download = 'garage-inventory.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   announce('Inventory CSV downloaded.');
 }
 
 const actions = {
-  import: () => importDialog(),
-  update: () => importDialog(true),
+  'item-edit': (button) => manualItem(button.dataset.id),
+  'item-remove': (button) => openModal('Remove garage item?', `<form data-form="item-remove" data-id="${esc(button.dataset.id)}"><div class="dialog-body"><p>This item will be removed from your garage.</p>${formError}</div>${footer('Remove item')}</form>`),
+  preset: (button) => presetDialog(button.dataset.id),
+  'preset-remove': (button) => openModal('Remove preset?', `<form data-form="preset-remove" data-id="${esc(button.dataset.id)}"><div class="dialog-body"><p>This preset will be removed from your garage.</p>${formError}</div>${footer('Remove preset')}</form>`),
   switch: (button) => useProfile(button.dataset.id),
   profile: () => manageDialog(),
   'create-profile': () => manageDialog(true),
@@ -457,7 +446,7 @@ const actions = {
     catch (error) { form.querySelector('.rank-capture-status').textContent = error.message; }
   },
   refresh: () => void refreshRanks(),
-  export: () => exportCollection(profile()),
+  export: () => exportCollection(garageView()),
   close: () => modal.close(),
   'choose-ranks': () => document.getElementById('rank-file').click(),
   'add-rank': () => {
@@ -473,13 +462,19 @@ const actions = {
   clear: () => { filters = { ...freshFilters(), layout: filters.layout }; draw(); },
   painted: () => { filters.painted = false; filters.page = 1; updateResults(); },
   item: (button) => {
-    const item = profile().items.find((item) => item.id === button.dataset.id);
-    if (item) openModal(item.name, itemDetail(item, !profile().demo && !profile().shared));
+    const current = garageView();
+    const item = current.items.find((item) => item.id === button.dataset.id);
+    if (item) openModal(item.name, itemDetail(item, !current.demo && !current.shared && !current.combined));
   },
-  help: () => openModal('Import help', `<div class="dialog-body"><p>Bring an existing Rocket League inventory export in CSV or JSON. Legacy BakkesMod and Better Inventory Export files are supported.</p><p>A CSV needs a name or product ID column. Include a slot or category to group cars, titles, and other items. Titles and ranks appear when included in your export or entered separately.</p><a class="button outline" href="${import.meta.env.BASE_URL}examples/inventory.json" download>${icon('Download')}Download example inventory</a></div>`),
+  help: () => openModal('Garage help', '<div class="dialog-body"><p>Create a Rocket League player profile, then use Add item to record items, titles, photos, and wishlists. Use Presets to save car builds and Share profile to publish the sections you choose.</p><p>The Garage saves to this browser. Private training and Ledger progress can sync when you sign in.</p></div>'),
 };
 
 document.addEventListener('click', (event) => {
+  if (event.target.closest('.skip-link')) {
+    event.preventDefault();
+    document.getElementById('main')?.focus();
+    return;
+  }
   if (academy.handleAction(event)) return;
   const action = event.target.closest('[data-action]');
   if (action?.dataset.action && actions[action.dataset.action]) {
@@ -495,7 +490,7 @@ document.addEventListener('click', (event) => {
 });
 
 document.addEventListener('submit', (event) => {
-  if (!event.target.matches('form[data-academy-form]')) return;
+  if (!event.target.matches('form[data-academy-form], form[data-eco-form]')) return;
   event.preventDefault();
   void academy.submit(event.target);
 });
@@ -509,7 +504,7 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', async (event) => {
   const { id, value, files } = event.target;
-  if (id === 'inventory-file') return setFile(files[0]);
+  void academy.change(event);
   if (id === 'rank-image') {
     if (!files[0]) return;
     const input = event.target;
@@ -522,7 +517,10 @@ document.addEventListener('change', async (event) => {
     try {
       const { readRankScreenshot } = await import('./rank-ocr.js');
       const ranks = await readRankScreenshot(files[0], (message) => { status.textContent = message; });
-      if (form.isConnected && modal.open) fillCapturedRanks(form, ranks);
+      if (form.isConnected && modal.open) {
+        fillCapturedRanks(form, ranks);
+        form.dataset.rankSource = 'screenshot';
+      }
     } catch (error) {
       status.textContent = error.message || 'The screenshot could not be read.';
     } finally {
@@ -579,6 +577,15 @@ document.addEventListener('change', async (event) => {
     draw();
     return;
   }
+  if (id === 'collection-scope') {
+    filters.collectionScope = value;
+    filters.category = 'All items';
+    filters.rarity = '';
+    filters.page = 1;
+    draw();
+    document.getElementById(id)?.focus();
+    return;
+  }
   if (id !== 'rarity' && id !== 'sort') return;
   filters[id] = value;
   filters.page = 1;
@@ -599,26 +606,6 @@ document.addEventListener('error', (event) => {
   }
 }, true);
 
-modal.addEventListener('dragover', (event) => {
-  const zone = event.target.closest('#file-drop');
-  if (!zone) return;
-  event.preventDefault();
-  zone.classList.add('dragging');
-});
-
-modal.addEventListener('dragleave', (event) => {
-  const zone = event.target.closest('#file-drop');
-  if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('dragging');
-});
-
-modal.addEventListener('drop', (event) => {
-  const zone = event.target.closest('#file-drop');
-  if (!zone) return;
-  event.preventDefault();
-  zone.classList.remove('dragging');
-  if (event.dataTransfer.files[0]) setFile(event.dataTransfer.files[0]);
-});
-
 modal.addEventListener('close', () => {
   academy.stopTimer();
   if (priorFocus?.isConnected) priorFocus.focus();
@@ -628,6 +615,7 @@ modal.addEventListener('close', () => {
 modal.addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target;
+  if (!form.dataset.form) return;
   const submit = form.querySelector('[type="submit"]');
   if (submit.disabled) return;
   const entry = profile();
@@ -635,7 +623,48 @@ modal.addEventListener('submit', async (event) => {
   formMessage(form, '');
   try {
     const values = new FormData(form);
-    if (form.dataset.form === 'import') await importCollection(form, values, form.dataset.update === 'true' ? entry : null);
+    if (form.dataset.form === 'item-edit') {
+      const row = entry.items.find((item) => item.id === form.dataset.id);
+      const name = String(values.get('name')).trim();
+      if (entry.shared || entry.demo || !name) throw new Error('Add an item name and select a saved profile.');
+      const detail = new Map(row?.details || []);
+      for (const [label, key] of [['Series', 'series'], ['Acquisition date', 'acquired'], ['Notes', 'notes']]) {
+        const value = String(values.get(key) || '').trim();
+        if (value) detail.set(label, value);
+        else detail.delete(label);
+      }
+      const photo = values.get('photo');
+      const item = { ...row, id: row?.id || crypto.randomUUID(), name, category: String(values.get('category')), quantity: Number(values.get('quantity')),
+        paint: String(values.get('paint')).trim(), rarity: String(values.get('rarity')).trim() || 'Unspecified', raw: row?.raw || [],
+        certification: String(values.get('certification')).trim(), favorite: values.has('favorite'), wishlist: values.has('wishlist'),
+        details: [...detail], photo: photo.size ? await preparePhoto(photo) : row?.photo || '' };
+      const items = row ? entry.items.map((candidate) => candidate.id === row.id ? item : candidate) : [item, ...entry.items];
+      await keep({ ...entry, items, activity: log(entry, 'inventory', row ? 'Item edited' : 'Item added', name) });
+      draw();
+      announce('Garage item saved.');
+    }
+    if (form.dataset.form === 'item-remove') {
+      await keep({ ...entry, items: entry.items.filter((item) => item.id !== form.dataset.id) });
+      draw();
+      announce('Garage item removed.');
+    }
+    if (form.dataset.form === 'preset') {
+      const record = entry.presets?.find((item) => item.id === form.dataset.id);
+      const file = values.get('photo');
+      const next = normalizePreset({ id: record?.id || crypto.randomUUID(), title: values.get('title'),
+        colors: Object.fromEntries(Object.keys(colorLabels).map((key) => [key, values.get(key)])),
+        parts: Object.fromEntries(Object.keys(presetParts).map((key) => [key, values.get(key)])),
+        photo: file.size ? await preparePhoto(file, 560) : values.has('removePhoto') ? '' : record?.photo });
+      if (!next) throw new Error('Enter a preset name.');
+      await keep({ ...entry, presets: [next, ...(entry.presets || []).filter((preset) => preset.id !== next.id)] });
+      navigate('presets');
+      announce('Car preset saved.');
+    }
+    if (form.dataset.form === 'preset-remove') {
+      await keep({ ...entry, presets: (entry.presets || []).filter((row) => row.id !== form.dataset.id) });
+      draw();
+      announce('Car preset removed.');
+    }
     if (form.dataset.form === 'profile') {
       const create = form.dataset.create === 'true';
       const initial = create ? { id: crypto.randomUUID(), items: [], ranks: [], activity: [] } : entry;
@@ -643,15 +672,18 @@ modal.addEventListener('submit', async (event) => {
       await keep(updated);
       if (create) {
         useProfile(updated.id);
-        navigate('overview');
+        navigate(form.dataset.next === 'preset' ? 'presets' : form.dataset.next === 'item' ? 'inventory' : 'overview');
+        if (form.dataset.next === 'preset') presetDialog();
+        if (form.dataset.next === 'item') manualItem();
       } else draw();
       announce(create ? 'Player profile created.' : 'Player profile saved.');
     }
     if (form.dataset.form === 'share') {
-      const settings = { inventory: values.has('inventory'), ranks: values.has('ranks'), photos: values.has('photos') && values.has('inventory') };
+      const settings = { inventory: values.has('inventory'), ranks: values.has('ranks'), photos: values.has('photos') && values.has('inventory'),
+        presets: values.has('presets'), legacy: values.has('legacy') };
       const keyed = entry.shareKey ? entry : { ...entry, shareKey: newEditingKey() };
       if (!entry.shareKey) await keep(keyed);
-      const { updatedAt } = await publishProfile(keyed, settings);
+      const { updatedAt } = await publishProfile({ ...keyed, legacy: academy.legacy(keyed) }, settings);
       await keep({ ...profile(), sharedAt: updatedAt, shareSettings: settings });
       shareDialog();
       announce(entry.sharedAt ? 'Public profile updated.' : 'Public profile published. Your link is ready.');
@@ -694,7 +726,7 @@ async function start() {
     document.head.append(robots);
     try {
       visitingProfile = await sharedProfile(requestedProfile);
-      document.title = `${visitingProfile.name} · Boostbay`;
+      document.title = `${visitingProfile.name} · The Godfather’s Academy`;
     } catch (error) {
       shareError = error.status === 404 ? 'The owner may have unpublished this profile.' : error.message;
     }

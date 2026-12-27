@@ -6,6 +6,7 @@ await mkdir('dist/.openai', { recursive: true });
 await mkdir('dist/server', { recursive: true });
 await cp('.openai/hosting.json', 'dist/.openai/hosting.json');
 await cp('index.js', 'dist/server/index.js');
+await cp('stripe.js', 'dist/server/stripe.js');
 await cp(frontend, 'dist/client', { recursive: true });
 await writeFile('dist/server/wrangler.json', JSON.stringify({
   main: 'index.js',

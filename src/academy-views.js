@@ -1,31 +1,36 @@
 import { accountHost, publicSite } from '../service/index.js';
-import { drills, focusDrill, playlists, practiceBlocks, skills, stages, stageIndex } from './curriculum.js';
+import { drills, focusDrill, playlists, practiceBlocks, skills, stages, stageIndex, workshopMaps } from './curriculum.js';
 import { icon } from './icons.js';
 import { date, esc } from './views.js';
+import { ecosystemLabels } from './ecosystem-views.js';
 
-export const academyLabels = { coaching: 'Coaching', training: 'Training', progress: 'Progress' };
+export const academyLabels = { coaching: 'The Academy', training: 'Training Grounds', progress: 'My progress', ...ecosystemLabels };
 export const accountOrigin = new URL(import.meta.env.VITE_ACCOUNT_ORIGIN || accountHost).origin;
 export const accountPage = location.origin === accountOrigin;
-export const signInLink = accountOrigin + '/signin-with-chatgpt?return_to=' + encodeURIComponent('/#progress');
-export const signOutLink = accountOrigin + '/signout-with-chatgpt?return_to=' + encodeURIComponent('/#coaching');
+export const signInLink = accountOrigin + '/signin-with-chatgpt?return_to=' + encodeURIComponent('/#dashboard');
+export const signOutLink = accountOrigin + '/signout-with-chatgpt?return_to=' + encodeURIComponent('/#dashboard');
 
 const option = (value, label, selected) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`;
 const compactTime = (minutes) => `${minutes || 0} min`;
 const art = `${import.meta.env.BASE_URL}images/garage.webp`;
 
 export function academyHeader(view, member) {
-  const section = ['overview', 'inventory', 'titles'].includes(view) ? 'overview' : view;
-  const nav = [...Object.entries(academyLabels), ['overview', 'Garage'], ['competitive', 'Ranks']];
-  return `<header class="topbar"><div class="top-inner platform-header">
-    <a href="#coaching" class="logo" aria-label="Boostbay home"><span class="logo-mark">${icon('Zap')}</span><span>BOOST<span>BAY</span></span></a>
-    <nav class="navigation" aria-label="Main navigation">${nav.map(([id, label]) =>
-      `<a href="#${id}" ${section === id ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
-    <div class="top-actions"><a class="button ${member ? 'outline' : 'primary'}" href="${esc(member ? '#progress' : signInLink)}" ${member ? '' : 'target="_top"'}>${icon('UserRound')}<span class="member-name">${member ? esc(member.name) : 'Sign in'}</span></a></div>
+  const section = ['inventory', 'titles', 'presets'].includes(view) ? 'overview' : view;
+  const nav = { dashboard: 'Dashboard', ledger: 'Ledger', coaching: 'Academy', training: 'Training', overview: 'Garage' };
+  const more = { skills: 'Skill tree', replays: 'Replay center', competitive: 'Ranks', consigliere: 'The Consigliere',
+    syndicate: 'The Syndicate', journal: 'The Journal', progress: 'My progress', settings: 'Player settings' };
+  const link = ([id, label]) => `<a href="#${id}" ${section === id ? 'aria-current="page"' : ''}>${label}</a>`;
+  const login = accountOrigin + '/signin-with-chatgpt?return_to=' + encodeURIComponent('/#' + (view === 'overview' ? 'dashboard' : view));
+  return `<a href="#main" class="skip-link">Skip to content</a><header class="topbar eco-topbar"><div class="top-inner platform-header">
+    <a href="#dashboard" class="logo eco-logo" aria-label="The Godfather’s Academy home"><span class="logo-mark">${icon('Crown')}</span><span>The Godfather’s <span>Academy</span></span></a>
+    <nav class="navigation eco-nav" aria-label="Main navigation">${Object.entries(nav).map(link).join('')}
+    <details class="eco-nav-more"><summary>More ${icon('ChevronDown')}</summary><div class="dropdown">${Object.entries(more).map(link).join('')}</div></details></nav>
+    <div class="top-actions"><a class="button ${member ? 'outline' : 'primary'}" href="${esc(member ? '#progress' : login)}" ${member ? '' : 'target="_top"'}>${icon('UserRound')}<span class="member-name">${member ? esc(member.name) : 'Sign in'}</span></a></div>
   </div></header>`;
 }
 
 export function garageNav(view) {
-  return `<div class="garage-nav"><nav class="tabs" aria-label="Garage navigation">${[['overview', 'Overview'], ['inventory', 'Inventory'], ['titles', 'Titles']].map(([id, name]) =>
+  return `<div class="garage-nav"><nav class="tabs" aria-label="Garage navigation">${[['overview', 'Legacy'], ['inventory', 'Inventory'], ['titles', 'Titles'], ['presets', 'Presets'], ['competitive', 'Ranks']].map(([id, name]) =>
     `<a href="#${id}" ${id === view ? 'aria-current="page"' : ''}>${name}</a>`).join('')}</nav>${accountPage ? `<a href="${publicSite}#overview" class="text-button">${icon('ExternalLink')}Open my original garage</a>` : ''}</div>`;
 }
 
@@ -33,9 +38,11 @@ function planForm(plan) {
   return `<section class="panel academy-panel" id="plan-builder"><div class="panel-title"><span class="heading-icon">${icon('Settings')}</span><h2>${plan ? 'Edit your plan' : 'Build your plan'}</h2></div>
     <form class="academy-form" data-academy-form="plan">
       <label>Current rank<select name="stage">${stages.map((stage) => option(stage.id, stage.rank, plan?.stage || 'unranked')).join('')}</select></label>
+      <label>Target rank<select name="target">${stages.slice(1).map((stage) => option(stage.id, stage.rank, plan?.target || 'ssl')).join('')}</select></label>
       <label>Main playlist<select name="playlist">${Object.entries(playlists).map(([id, data]) => option(id, data.label, plan?.playlist || 'doubles')).join('')}</select></label>
-      <label>Daily practice time<select name="minutes">${[15, 25, 40, 60].map((minutes) => option(minutes, compactTime(minutes), plan?.minutes || 25)).join('')}</select></label>
+      <label>Daily practice time<select name="minutes">${[15, 25, 30, 40, 45, 60, 120].map((minutes) => option(minutes, compactTime(minutes), plan?.minutes || 30)).join('')}</select></label>
       <label>Extra focus<select name="focus">${option('', 'Balanced', plan?.focus || '')}${skills.map((skill) => option(skill, skill, plan?.focus)).join('')}</select></label>
+      <fieldset class="eco-plan-days"><legend>Practice days</legend>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name, id) => `<label class="eco-checkbox"><input name="days" type="checkbox" value="${id}" ${plan?.days?.includes(id) ? 'checked' : ''}>${name}</label>`).join('')}</fieldset>
       <button class="button primary" type="submit">${icon('Check')}${plan ? 'Save plan' : 'Create my plan'}</button>
     </form>
   </section>`;
@@ -75,23 +82,26 @@ function practicePlan(state) {
   const chosen = focusDrill(stage, plan.focus);
   const [warmup, skill, ranked, review] = practiceBlocks(plan.minutes);
   const target = stage.drills.filter((id) => completed.has(id)).length;
-  const next = stages[stageIndex(stage.id) + 1];
+  const next = stageIndex(stage.id) < stageIndex(plan.target) ? stages[stageIndex(stage.id) + 1] : null;
   return `<section class="panel academy-panel active-plan" id="active-plan">
-    <div class="active-plan-head"><div><span class="academy-kicker">${esc(stage.rank)} ${next ? `→ ${esc(stage.target)}` : 'MAINTENANCE'}</span><h2>${esc(stage.title)}</h2></div><span class="source-pill">${esc(playlists[plan.playlist].label)}</span></div>
+    <div class="active-plan-head"><div><span class="academy-kicker">${esc(stage.rank)} · ${esc(stages[stageIndex(plan.target)]?.rank || 'Supersonic Legend')} goal</span><h2>${esc(stage.title)}</h2></div><span class="source-pill">${esc(playlists[plan.playlist].label)}</span></div>
+    <div class="eco-controls"><button class="text-button" type="button" data-academy-action="pause-plan">${plan.paused ? 'Resume plan' : 'Pause plan'}</button>${plan.days.length ? `<small class="eco-footnote">${plan.days.toSorted().map((day) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][day]).join(' · ')}</small>` : ''}</div>
+    ${plan.paused ? '<p class="academy-muted">Your plan is paused. Resume when you are ready to train.</p></section>' : `
     <p class="academy-muted">${esc(stage.focus)}</p>
     <ul class="time-blocks" aria-label="Daily practice breakdown">${[['Warmup', warmup], ['Skill work', skill], ['Ranked focus', ranked], ['Replay review', review]].map(([name, time]) => `<li><strong>${time} min</strong><span>${name}</span></li>`).join('')}</ul>
     <div class="playlist-cue">${icon('Trophy')}<p>${esc(playlists[plan.playlist].cue)}</p></div>
     <div class="practice-title"><h3>Stage drills</h3><span>${target} of ${stage.drills.length} complete</span></div>
     <div class="stage-drills">${stage.drills.map((id) => card(drills[id], stage.id, completed.has(id), true)).join('')}${chosen ? card(chosen, stage.id, completed.has(chosen.id), true, true) : ''}</div>
-    <div class="readiness"><div><h3>Readiness check</h3><p>${esc(stage.ready)}</p></div>${next ? `<button type="button" class="button outline" data-academy-action="advance" ${target < stage.drills.length ? 'disabled' : ''}>Train at ${esc(next.rank)}</button>` : ''}</div>
+    <div class="readiness"><div><h3>Readiness check</h3><p>${esc(stage.ready)}</p></div>${next ? `<button type="button" class="button outline" data-academy-action="advance" ${target < stage.drills.length ? 'disabled' : ''}>Train at ${esc(next.rank)}</button>` : ''}</div>`}
   </section>`;
 }
 
-function card(drill, stage, done, list = false, optional = false) {
+function card(drill, stage, done, list = false, optional = false, favorite = false) {
   return `<article class="drill-card ${list ? 'drill-list-card' : ''}"><span class="drill-category">${icon(done ? 'Check' : drill.mode === 'Replay' ? 'History' : 'Grid2X2')}${optional ? 'Extra focus' : esc(drill.skill)}</span>
     <h3>${esc(drill.title)}</h3><p>${esc(drill.mode)} · ${compactTime(drill.minutes)}</p>
     ${list ? '' : `<p>${esc(drill.target)}</p>`}
-    <button type="button" class="button outline" data-academy-action="drill" data-drill="${drill.id}" data-stage="${esc(stage || '')}">${done ? 'Practice again' : 'Open drill'}</button></article>`;
+    <button type="button" class="button outline" data-academy-action="drill" data-drill="${drill.id}" data-stage="${esc(stage || '')}">${done ? 'Practice again' : 'Open drill'}</button>
+    ${list ? '' : `<button type="button" class="text-button" data-academy-action="favorite-drill" data-drill="${drill.id}" aria-pressed="${favorite}">${icon('Star')}${favorite ? 'Saved' : 'Save drill'}</button>`}</article>`;
 }
 
 export function renderAcademy(view, state, context) {
@@ -103,10 +113,16 @@ export function renderAcademy(view, state, context) {
 }
 
 function training(state, skill) {
-  const visible = Object.values(drills).filter((drill) => !skill || skill === drill.skill);
-  return `<div class="page-heading"><h1>Training library</h1><p>Run a drill, copy a training pack code, or record a set you completed in-game.</p></div>
-    <div class="tabs training-tabs" role="group" aria-label="Filter drills by skill">${['', ...skills].map((name) => `<button type="button" data-academy-action="filter" data-skill="${esc(name)}" aria-pressed="${name === skill}">${esc(name || 'All skills')}</button>`).join('')}</div>
-    <div class="training-grid">${visible.map((drill) => card(drill, state.plan?.stage, false)).join('')}</div>`;
+  const visible = Object.values(drills).filter((drill) => !skill || (skill === 'Favorites' ? state.favorites.includes(drill.id) : skill === drill.skill));
+  const maps = workshopMaps.filter((map) => !skill || (skill === 'Favorites' ? state.favorites.includes(map.id) : skill === map.skill));
+  return `<div class="page-heading"><h1>The Training Grounds</h1><p>Open a drill, copy a pack code, or record a set you completed in-game.</p></div>
+    <div class="tabs training-tabs" role="group" aria-label="Filter drills by skill">${['', ...skills, 'Favorites'].map((name) => `<button type="button" data-academy-action="filter" data-skill="${esc(name)}" aria-pressed="${name === skill}">${esc(name || 'All skills')}</button>`).join('')}</div>
+    <div class="training-grid">${visible.map((drill) => card(drill, state.plan?.stage, state.runs.some((run) => run.drill === drill.id), false, false, state.favorites.includes(drill.id))).join('') || (maps.length ? '' : '<p class="eco-empty">Save a drill to see it here.</p>')}</div>
+    ${maps.length ? `<div class="section-heading"><div><h2>Workshop maps</h2><p>Use the creator’s PC installation instructions. Each map lists an in-game alternative for console players.</p></div></div>
+      <div class="training-grid">${maps.map((map) => `<article class="drill-card"><span class="drill-category">${esc(map.skill)} · ${esc(map.difficulty)}</span><h3>${esc(map.title)}</h3><p>By ${esc(map.author)} · PC · ${map.minutes} min</p><p>${esc(map.benchmark)}</p>
+        <a class="button outline" href="${map.url}" target="_blank" rel="noopener noreferrer">Creator’s map ${icon('ExternalLink')}</a>
+        <button type="button" class="text-button" data-academy-action="drill" data-drill="${map.alternative}">Open console alternative</button>
+        <button type="button" class="text-button" data-academy-action="favorite-drill" data-drill="${map.id}" aria-pressed="${state.favorites.includes(map.id)}">${icon('Star')}${state.favorites.includes(map.id) ? 'Saved' : 'Save map'}</button></article>`).join('')}</div>` : ''}`;
 }
 
 function progress(state, { member, error, pending }) {

@@ -6,6 +6,7 @@ import {
   AudioLines, Check, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
   Globe, ImagePlus, Link2, Medal, Palette, PanelTop, Rocket, Share2, Star,
   SwatchBook, Waves, UserRoundPlus, Trash2,
+  Award, CalendarDays, ChartNoAxesCombined, ClipboardList, Clock3, Compass, Film, MessageCircle, Mic, Target, Undo2,
 } from 'lucide';
 
 const icons = {
@@ -16,6 +17,7 @@ const icons = {
   AudioLines, Check, Copy, Crown, Diamond, Disc3, DraftingCompass, Flag, Frame,
   Globe, ImagePlus, Link2, Medal, Palette, PanelTop, Rocket, Share2, Star,
   SwatchBook, Waves, UserRoundPlus, Trash2,
+  Award, CalendarDays, ChartNoAxesCombined, ClipboardList, Clock3, Compass, Film, MessageCircle, Mic, Target, Undo2,
 };
 
 export function icon(name, className = '') {
