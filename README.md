@@ -44,10 +44,18 @@ All runtime configuration belongs in the managed Worker environment.
 | --- | --- |
 | `ACADEMY_FOUNDER_EMAIL` | Grants founder tools to the matching verified ChatGPT sign-in. Keep the email in the hosting secret store. |
 | `RANK_PROVIDER_URL`, `RANK_PROVIDER_TOKEN` | Optional authorized HTTPS rank provider. It receives `platform` and `username` and returns `{ranks, updatedAt}`. The token stays server-side. |
-| `CLAUDE_ENABLED`, `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_DAILY_LIMIT` | Optional Claude integration. Enable only after cost approval. Each request asks for consent before sending the question and a limited progress summary. Claude tools prepare a match proposal that the player may confirm. |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`, `CLAUDE_DAILY_LIMIT`, `CLAUDE_ENABLED` | Claude is available to the founder after adding the API key as a hosting secret. Defaults are `claude-haiku-5-5` and five requests per UTC day. Set `CLAUDE_ENABLED=false` to disable use. |
 | `STRIPE_TEST_ENABLED`, `STRIPE_TEST_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_CENTS`, `STRIPE_TEST_FEE_CENTS` | Optional Stripe Connect sandbox in USD. Use a test account and route test events to `/api/stripe/webhook`. Subscribe to `checkout.session.completed`, `checkout.session.expired`, and `charge.refunded`. Hosted Checkout and onboarding collect information directly on Stripe. |
 
 Tracker Network offers a player page and currently provides no public developer API for Rocket League. The ranks page links to it. In-site alternatives include manual observations, CSV, browser-local screenshot recognition, and local replay results. When an authorized provider becomes available, set the fixed URL above. [Tracker Network’s API statement](https://feedback.tracker.gg/t/regarding-on-development-api/65636)
+
+### Connect Claude
+
+1. In the [Claude Console](https://platform.claude.com/settings/keys), create a developer API key for the Academy workspace.
+2. In [ChatGPT Sites](https://chatgpt.com/sites), select **The Godfather’s Academy → More actions → Settings → Environment variables**. Add `ANTHROPIC_API_KEY`, enable **Secret**, paste the value in that field, and save. Deploy the current saved Site version to apply the updated runtime environment. Store the key only in hosting secrets. [Anthropic key guidance](https://platform.claude.com/docs/en/manage-claude/api-keys)
+3. Sign in with the Academy founder account and open **The Consigliere**. Select **Claude** and send a message. Claude requests use the API workspace’s balance. The local assistant uses browser and account records without an API call.
+
+Use **Log a match** to get a preview you can confirm in the Ledger. Use **Build a training plan** to get a timed session with drill links and save it in The Academy. **Replay evidence for Claude** can select a specific replay, including older replays with no saved profile association. The default gathers recent replays associated with the selected profile or linked through a Ledger import. Relevant note excerpts, existing scoreboards, timestamps, and selected profile stats can be sent to Claude. Replay binaries, replay URLs, and scoreboard player names stay out of provider requests. A match-logging request sends your message and the list of known playlists.
 
 ## Sources and attribution
 

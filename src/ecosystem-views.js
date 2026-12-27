@@ -1,5 +1,5 @@
 import { dashboardWidgets, ledgerModes } from '../service/index.js';
-import { drills, stages } from './curriculum.js';
+import { drills, stages } from '../service/curriculum.js';
 import { byDate, clock, filterMatches, localDay, performance, playlistFromText } from './performance.js';
 import { masteryLevels, skillBranches } from './skill-tree.js';
 import { icon, rankBadge } from './icons.js';
@@ -177,7 +177,7 @@ export function skillTree(state, ctx) {
     }).join('')}</div>`;
 }
 
-export function replayCenter(state) {
+export function replayCenter(state, ctx) {
   return `${title('Replay center', 'Keep your replays and timestamped observations together.', action('replay', 'Add replay', 'Plus', '', true))}
     <div class="eco-grid">${state.replays.toSorted(byDate).map((replay) => pane(replay.title, `<p class="eco-footnote">${date(replay.at)} · ${esc(ledgerModes[replay.playlist])}${replay.filename ? ' · ' + esc(replay.filename) : ''}</p>
       ${replay.notes ? `<p>${esc(replay.notes)}</p>` : ''}${replay.marks.map((mark) => `<p class="eco-line"><strong>${clock(mark.seconds)}</strong><span>${esc(mark.note)}</span></p>`).join('')}
@@ -185,24 +185,52 @@ export function replayCenter(state) {
         <tbody>${replay.summary.players.map((player) => `<tr><th scope="row">${esc(player.name)}${player.team === null ? '' : player.team ? ' · Orange' : ' · Blue'}</th>${['goals', 'assists', 'saves', 'shots', 'score'].map((key) => `<td>${player[key] ?? '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
       <div class="eco-controls">${action('replay-mark', 'Add timestamp', 'Clock3', replay.id)}${action('replay', 'Edit', 'Settings', replay.id)}${replay.filename ? action('replay-file', 'Download local file', 'Download', replay.id) + action('replay-analyze', 'Extract scoreboard', 'Activity', replay.id) : ''}
       ${replay.summary?.players.length ? action('replay-log', 'Log result', 'Plus', replay.id) : ''}
+      ${ctx.claude ? action('coach-replay', 'Plan with Claude', 'MessageCircle', replay.id) : ''}
       ${replay.url ? `<a class="button outline" href="${esc(replay.url)}" target="_blank" rel="noopener noreferrer">Open link ${icon('ExternalLink')}</a>` : ''}</div>`, 'Film')).join('') ||
       pane('Start a review', empty('Add a local .replay file, an HTTPS link, or notes from a match. Review the replay in Rocket League and record a timestamp for each decision you want to revisit.'), 'Film')}</div>`;
 }
 
+const evidenceLabel = ({ matches, replays }) => matches || replays ?
+  `Based on ${matches} recent Ledger ${matches === 1 ? 'entry' : 'entries'} and ${count(replays, 'replay record')}.` :
+  'A general practice plan for building your baseline.';
+
+function trainingPlan(plan) {
+  return `<p class="eco-footnote">${esc(ledgerModes[plan.playlist])} · ${plan.minutes} min · ${esc(evidenceLabel(plan.evidence))}</p>
+    <p>${esc(plan.rationale)}</p><ol class="eco-plan-blocks">${plan.blocks.map((block) => `<li><div><strong>${esc(drills[block.drill].title)}</strong> · ${block.minutes} min
+    <p>${esc(block.cue)}</p></div><button type="button" class="text-button" data-academy-action="drill" data-drill="${block.drill}">Open drill</button></li>`).join('')}</ol>`;
+}
+
+export function savedPrograms(state) {
+  return state.programs.length ? pane('Saved training plans', state.programs.toSorted(byDate).map((plan) =>
+    `<details class="eco-saved-plan"><summary>${esc(plan.title)} · ${plan.minutes} min</summary>${trainingPlan(plan)}
+      ${action('remove-program', 'Remove plan', 'Trash2', plan.id)}</details>`).join(''), 'Target') : '';
+}
+
 export function assistant(state, ctx) {
   const proposal = ctx.proposal;
+  const replayOptions = Object.fromEntries(state.replays.toSorted(byDate).map((row) => [row.id, row.title]));
+  const engineOptions = { local: 'Local assistant', claude: 'Claude' };
+  const cloudOptions = select('engine', 'Assistant', engineOptions, ctx.replay ? 'claude' : ctx.engine) +
+    select('task', 'What would you like to do?', { auto: 'Ask or log in your own words', match: 'Log a match', training: 'Build a training plan' }, ctx.task) +
+    (state.replays.length ? select('replay', 'Replay evidence for Claude', { '': 'Recent replays for this profile', ...replayOptions }, ctx.replay) : '') +
+    '<p class="eco-footnote">Choosing Claude sends this message and relevant stats, replay scoreboards, and notes to Anthropic and uses your API balance. Replay files stay on this device.</p>';
+  const setup = ctx.member?.founder && !ctx.claude ? pane('Connect Claude', `<p>In ChatGPT Sites, open The Godfather’s Academy’s settings. Under Environment variables, add <code>ANTHROPIC_API_KEY</code> with Secret enabled. Deploy the current version to apply it.</p>
+    <a class="button outline" href="https://chatgpt.com/sites" target="_blank" rel="noopener noreferrer">Open ChatGPT Sites ${icon('ExternalLink')}</a>`, 'Shield') : '';
   return `${title('The Consigliere', 'Log a session in your own words and turn what you noticed into a practice cue.', action('preferences', 'Preferences', 'Settings'))}
-    <div class="eco-grid"><div class="eco-stack">${pane('Conversation', `<p class="eco-footnote">${ctx.claude ? 'Claude · On demand in this chat' : 'Local assistant · Results, training, and recorded stats'}</p>${ctx.profileSelect}
-      <div class="eco-messages" aria-live="polite">${state.messages.slice(0, 24).toReversed().map((msg) => `<article class="${msg.role}"><strong>${msg.role === 'user' ? 'You' : 'Consigliere'}</strong><p>${esc(msg.text)}</p></article>`).join('') ||
+    <div class="eco-grid"><div class="eco-stack">${pane('Conversation', `<p class="eco-footnote">${ctx.claude ? 'Claude available · ' + esc(ctx.member.claudeModel) : 'Local assistant · Results, training, and recorded stats'}</p>${ctx.profileSelect}
+      <div class="eco-messages" aria-live="polite">${state.messages.slice(0, 24).toReversed().map((msg) => `<article class="${msg.role}"><strong>${msg.role === 'user' ? 'You' : msg.provider === 'claude' ? 'Consigliere · Claude' : 'Consigliere'}</strong><p>${esc(msg.text)}</p></article>`).join('') ||
       empty('Try “I went 8–4 in doubles and finished at 1,620 MMR.”')}</div>
-      ${proposal?.practice ? `<div class="eco-proposal"><strong>Confirm practice</strong><p>${esc(proposal.practice.label)} · ${proposal.practice.minutes} min</p>
+      ${proposal?.program ? `<div class="eco-proposal"><h3>${esc(proposal.program.title)}</h3>${trainingPlan(proposal.program)}
+      <div class="eco-controls">${action('confirm', 'Save training plan', 'Check', '', true)}${action('dismiss', 'Dismiss', '')}</div></div>` :
+      proposal?.practice ? `<div class="eco-proposal"><strong>Confirm practice</strong><p>${esc(proposal.practice.label)} · ${proposal.practice.minutes} min</p>
       <div class="eco-controls">${action('confirm', 'Log practice', 'Check', '', true)}${action('dismiss', 'Dismiss', '')}</div></div>` : proposal ? `<div class="eco-proposal"><strong>Confirm ${esc(ledgerModes[proposal.record.playlist])} entry · ${esc(proposal.record.player || 'Personal Ledger')}</strong><p>${proposal.record.kind === 'snapshot' ? 'Rating snapshot' : proposal.record.wins + ' wins · ' + proposal.record.losses + ' losses'}${proposal.record.end === null ? '' : ' · ' + proposal.record.end + ' ending MMR'}</p>
       ${proposal.previous !== null && proposal.record.end !== null ? `<p>Previous observation: ${proposal.previous} MMR. Change since that observation: ${signed(proposal.record.end - proposal.previous)}.</p>` : ''}
       ${proposal.previous !== null && proposal.record.end !== null && proposal.record.kind !== 'snapshot' && proposal.canUsePrevious !== false ? `<label class="eco-checkbox"><input id="eco-use-baseline" type="checkbox"> This observation was my exact session start</label>` : ''}
       <div class="eco-controls">${action('confirm', 'Record entry', 'Check', '', true)}${action('dismiss', 'Dismiss', '')}</div></div>` : ''}
-      ${form('chat', area('message', 'Message', 1200) + (ctx.claude ? '<label class="eco-checkbox"><input type="checkbox" name="claude"> Send this message and a limited profile summary to Claude</label>' : '') +
+      ${form('chat', (ctx.claude ? cloudOptions : '') + area('message', 'Message', 1200, ctx.replay ? 'Build me a training plan from my recent stats and the selected replay.' : '') +
       '<div id="eco-voice-status" aria-live="polite"></div>' + action('voice', 'Voice input', 'Mic'), 'Send')}`, 'MessageCircle')}</div>
-      ${pane('Recorded actions', state.audits.slice(0, 15).map((entry) => `<div class="eco-line"><span>${esc(entry.summary)}${entry.undone ? ' · Undone' : ''}</span>${entry.undone ? '' : action('undo', 'Undo', 'Undo2', entry.id)}</div>`).join('') || empty('Confirmed actions appear here and can be undone.'), 'ClipboardList')}</div>`;
+      <div class="eco-stack">${setup}${savedPrograms(state)}
+      ${pane('Recorded actions', state.audits.slice(0, 15).map((entry) => `<div class="eco-line"><span>${esc(entry.summary)}${entry.undone ? ' · Undone' : ''}</span>${entry.undone ? '' : action('undo', 'Undo', 'Undo2', entry.id)}</div>`).join('') || empty('Confirmed actions appear here and can be undone.'), 'ClipboardList')}</div></div>`;
 }
 
 export function widgetsForm(state) {

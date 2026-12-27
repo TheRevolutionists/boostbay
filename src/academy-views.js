@@ -1,8 +1,8 @@
 import { accountHost, publicSite } from '../service/index.js';
-import { drills, focusDrill, playlists, practiceBlocks, skills, stages, stageIndex, workshopMaps } from './curriculum.js';
+import { drills, focusDrill, playlists, practiceBlocks, skills, stages, stageIndex, workshopMaps } from '../service/curriculum.js';
 import { icon } from './icons.js';
 import { date, esc } from './views.js';
-import { ecosystemLabels } from './ecosystem-views.js';
+import { ecosystemLabels, savedPrograms } from './ecosystem-views.js';
 
 export const academyLabels = { coaching: 'The Academy', training: 'Training Grounds', progress: 'My progress', ...ecosystemLabels };
 export const accountOrigin = new URL(import.meta.env.VITE_ACCOUNT_ORIGIN || accountHost).origin;
@@ -106,7 +106,7 @@ function card(drill, stage, done, list = false, optional = false, favorite = fal
 
 export function renderAcademy(view, state, context) {
   if (view === 'coaching') return `${academyHero(state.plan)}<div class="academy-layout">
-    <div class="academy-column">${practicePlan(state)}${planForm(state.plan)}</div>
+    <div class="academy-column">${savedPrograms(state)}${practicePlan(state)}${planForm(state.plan)}</div>
     <div class="academy-column">${pathway(state)}</div></div>`;
   if (view === 'training') return training(state, context.skill);
   return progress(state, context);

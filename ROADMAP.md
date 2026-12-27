@@ -33,8 +33,9 @@
 
 - [x] Provide a global entry point, dedicated chat, compatible browser voice input, preferences, audit history, natural-language proposals for match and practice logging, deterministic training suggestions, and results summaries.
 - [x] Confirm data changes before saving. Undo confirmed assistant logs. Record unknown per-game MMR as unknown.
-- [x] Add server-side Claude request handling, configurable models, per-account daily quotas, token accounting, tool output validation and explicit consent.
-- [ ] Enable Claude only with approved usage and credentials. Verify the live provider flow and add streaming, richer context, a managed memory editor, screenshot/replay analysis within chat, and more permission-scoped tools.
+- [x] Add founder-only Claude requests, configurable model and daily usage cap, token accounting, and validation of match and training plan tools. Match entries and training plans require review before saving.
+- [x] Use scoped Ledger stats, extracted replay scoreboards, and timestamped notes to build timed sessions with existing Academy drills. Save plans to the user's private progress.
+- [ ] Verify an authenticated Claude provider call after the founder adds the hosting secret. Video and network-frame analysis, streaming, managed memory, and more scoped tools remain on the roadmap.
 
 ## 5. Syndicate and monetization
 
@@ -55,5 +56,5 @@
 - [x] Vite and Worker builds succeed. Manual-scripted desktop and mobile browser checks cover the dashboard, Ledger, assistant confirm/undo, replay extraction using an upstream fixture, evidence entry, Garage edits, presets, training, and layout.
 - [x] Published GitHub Pages from commit `2d5bdb9` and verified the new homepage. [GitHub Actions release](https://github.com/TheRevolutionists/boostbay/actions/runs/52188824050)
 - [x] Published account-site version 5. Verified the live dashboard, replay parser asset, Journal and Syndicate endpoints, signed-in status, and founder publishing, coach review, and moderation controls. [Account site](https://boostbay-profile-service.peacefullatch3.chatgpt.site/)
-- [ ] End-to-end Claude and Stripe sandbox tests require approved configuration.
+- [ ] Live Claude and Stripe sandbox tests require approved configuration.
 - [ ] Complete accessibility audits with assistive technology, uptime and error reporting, extensive device testing, and full backup and recovery validation.

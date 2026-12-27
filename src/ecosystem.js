@@ -1,7 +1,7 @@
 import { ledgerModes, normalizeMatch } from '../service/index.js';
-import { drills, playlists, stages } from './curriculum.js';
+import { drills, playlists, stages } from '../service/curriculum.js';
 import { action, area, assistant, dashboard, form, input, ledger, modes, replayCenter, select, skillTree, widgetsForm } from './ecosystem-views.js';
-import { csvExport, csvImport, filterMatches, localDay, parseAssistantMatch, parsePractice, performance, playlistFromText } from './performance.js';
+import { byDate, csvExport, csvImport, filterMatches, localDay, parseAssistantMatch, parsePractice, performance, playlistFromText } from './performance.js';
 import { journal, platformForm, playerSettings, syndicate } from './platform-views.js';
 import { masteryLevels, skillBranches } from './skill-tree.js';
 import { deleteReplayFile, loadReplayFile, saveReplayFile } from './storage.js';
@@ -55,6 +55,9 @@ const replayForm = (row = {}) => form('replay', input('title', 'Replay title', '
 export function createEcosystem({ getState, save, erase, getMember, getProfiles, api, draw, openModal, announce, getView }) {
   let selected;
   let proposal;
+  let replaySelection = '';
+  let chatEngine = 'local';
+  let chatTask = 'auto';
   let day = localDay();
   let branch = 0;
   let journalSearch = '';
@@ -97,12 +100,12 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
     const profile = currentProfile();
     const ctx = { profile, profileId: currentId() || 'personal', day, branch, filters, proposal, member, historyLimit,
       tracker: profile?.platform ? trackerUrl(profile) : '', bookings: data.syndicate?.requests || [],
-      claude: member?.claude,
+      claude: member?.claude, engine: chatEngine, task: chatTask, replay: replaySelection,
       profileSelect: select('eco-profile', 'Player profile', { '': 'Personal Ledger', ...opts }, currentId()) };
     if (view === 'dashboard') return dashboard(state, ctx);
     if (view === 'ledger') return ledger(state, ctx);
     if (view === 'skills') return skillTree(state, ctx);
-    if (view === 'replays') return replayCenter(state);
+    if (view === 'replays') return replayCenter(state, ctx);
     if (view === 'consigliere') return assistant(state, ctx);
     if (view === 'journal' || view === 'syndicate') {
       if (!data[view]) void retrieve(view);
@@ -215,6 +218,14 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
       modal('Record replay result', form('replay-log', `<p>This will add a result to ${esc(label)}. Choose your player from the extracted scoreboard.</p>` +
         select('player', 'Your player', Object.fromEntries(replay.summary.players.map((player, index) => [String(index), player.name + (player.team === 0 ? ' · Blue' : player.team === 1 ? ' · Orange' : '')]))), 'Record result', id));
     },
+    'coach-replay': (id) => {
+      if (!getMember()?.claude || !getState().replays.some((row) => row.id === id)) return;
+      replaySelection = id;
+      chatEngine = 'claude';
+      chatTask = 'training';
+      location.hash = 'consigliere';
+    },
+    'remove-program': (id) => modal('Remove this training plan?', form('remove-program', '<p>The session will be removed from your saved plans.</p>', 'Remove plan', id)),
     voice,
     preferences: () => modal('Consigliere preferences', form('preferences', area('preferences', 'Training preferences or schedule', 500, getState().preferences),
       'Save preferences') + action('clear-chat', 'Clear conversation', 'Trash2')),
@@ -224,6 +235,14 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
       if (!proposal) return;
       const { record, previous } = proposal;
       const state = getState();
+      if (proposal.program) {
+        const program = { ...proposal.program, id: makeId(), at: now() };
+        await save({ ...state, programs: ensureRoom([program, ...state.programs], 20, 'training plans') });
+        proposal = null;
+        draw();
+        announce('Training plan saved to The Academy.');
+        return;
+      }
       if (proposal.practice) {
         const summary = `${proposal.practice.label} · ${proposal.practice.minutes} min practice`;
         const run = { id: makeId(), drill: 'practice', stage: state.plan?.stage || 'unranked', at: now(), ...proposal.practice };
@@ -290,22 +309,41 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
     const state = getState();
     const message = String(values.get('message') || '').trim();
     if (!message) throw new Error('Type a message to continue.');
+    if (/\bsk-ant-[a-z0-9_-]{10,}/i.test(message)) throw new Error('Store API keys as Secrets in Site settings.');
     const identity = { ...me(), profile: currentId() || 'personal' };
     const rows = state.matches.filter((row) => row.profile === identity.profile);
-    let parsed = parseAssistantMatch(message, state.matches, identity.profile, identity.player);
+    const parsed = parseAssistantMatch(message, state.matches, identity.profile, identity.player);
     const practice = !parsed ? parsePractice(message) : null;
+    const cloud = values.get('engine') === 'claude';
+    const chosen = values.get('task');
+    let next = null;
     let answer = '';
-    if (values.has('claude')) {
-      const result = await api('/api/consigliere', jsonOptions({ message, consent: true, profile: identity.profile }));
-      answer = result.message;
-      if (result.record && !parsed?.record && /\b(log|record|i (?:just |went |won |lost |finished |played |am now ))/i.test(message)) {
-        parsed = { record: { ...result.record, ...identity }, previous: null, canUsePrevious: false };
+    if (cloud) {
+      const task = chosen === 'match' || chosen === 'training' ? chosen :
+        /\b(?:training|practice|warm.?up)\s+(?:plan|session|routine)|\b(?:plan|routine)\b/i.test(message) ? 'training' :
+          parsed?.record || /\b(?:log|record)\b[^.!?]*\b(?:match(?:es)?|games?|results?|wins?|loss(?:es)?|mmr)\b/i.test(message) ? 'match' : 'ask';
+      const result = await api('/api/consigliere', jsonOptions({ message, task, consent: true, profile: identity.profile,
+        replay: values.get('replay') || '' }));
+      if (result.record) {
+        const record = { ...result.record, ...identity };
+        const previous = rows.filter((item) => item.playlist === record.playlist && item.end !== null && item.at <= record.at)
+          .toSorted(byDate)[0]?.end ?? null;
+        next = { record, previous };
+        answer = 'I prepared a Ledger entry. Review it before recording.';
+      } else if (result.program) {
+        next = { program: { ...result.program, profile: identity.profile, evidence: result.evidence } };
+        answer = 'Your training plan is ready to review.';
+      } else {
+        answer = result.message || 'Include the playlist, what happened, and any ending MMR you recorded.';
       }
-    }
-    if (parsed?.error) answer = parsed.error;
-    else if (parsed?.record) answer = 'I prepared a Ledger entry. Check the playlist, result, and available ratings before saving.';
-    else if (practice) answer = 'I prepared an entry for your daily practice log. Check the activity and duration before saving.';
-    else if (!answer && /train|warm.?up|practic|pack|reach/i.test(message)) {
+    } else if (parsed?.error) answer = parsed.error;
+    else if (parsed?.record) {
+      next = parsed;
+      answer = 'I prepared a Ledger entry. Check the playlist, result, and available ratings before saving.';
+    } else if (practice) {
+      next = { practice };
+      answer = 'I prepared an entry for your daily practice log. Check the activity and duration before saving.';
+    } else if (/train|warm.?up|practic|pack|reach/i.test(message)) {
       const minutes = Math.max(15, Math.min(120, Number(message.match(/\b(\d{2,3})[ -]*(?:min|minute)/i)?.[1] || state.plan?.minutes || 30)));
       const mode = playlistFromText(message) || state.plan?.playlist || 'doubles';
       const topic = /possess|challeng/i.test(message) ? drills['early-choice'] : /aerial|save/i.test(message) ? drills.backboard :
@@ -314,7 +352,7 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
       answer = `${minutes} min plan: ${warm} min warm-up, ${work} min on “${topic.title},” and ${minutes - warm - work} min applying it in a match or replay. Benchmark: ${topic.target}`;
       if (topic.code) answer += ` Pack code ${topic.code}.`;
       if (playlists[mode]) answer += ' ' + playlists[mode].cue;
-    } else if (!answer && /win|los|mmr|improv|season|stat|perform/i.test(message)) {
+    } else if (/win|los|mmr|improv|season|stat|perform/i.test(message)) {
       const playlist = playlistFromText(message);
       const data = filterMatches(rows, { playlist });
       const recent = performance(filterMatches(data, { range: 'month' }));
@@ -326,9 +364,14 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
       if (previous.games) answer += ` The prior 30 days: ${previous.wins} wins, ${previous.losses} losses, ${previous.rate}% wins.`;
       const cue = data.find((record) => record.mistake);
       if (cue) answer += ' One recorded mistake to check in a replay: ' + cue.mistake + '.';
-    } else if (!answer) answer = 'Try asking for a training session or a results summary, or tell me your wins and losses with the playlist. Use The Garage, Replay Center, or The Syndicate to manage those records.';
-    await save({ ...state, messages: [{ id: makeId(), role: 'assistant', text: answer }, { id: makeId(), role: 'user', text: message }, ...state.messages] });
-    proposal = parsed?.record ? parsed : practice ? { practice } : null;
+    } else answer = 'Try asking for a training session or a results summary, or tell me your wins and losses with the playlist. Use The Garage, Replay Center, or The Syndicate to manage those records.';
+    const latest = getState();
+    await save({ ...latest, messages: [{ id: makeId(), role: 'assistant', text: answer, provider: cloud ? 'claude' : 'local' },
+      { id: makeId(), role: 'user', text: message }, ...latest.messages] });
+    proposal = next;
+    chatEngine = cloud ? 'claude' : 'local';
+    chatTask = chosen || 'auto';
+    replaySelection = '';
     draw();
   }
 
@@ -387,7 +430,8 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
         if (!value.title.trim()) throw new Error('Enter a replay title.');
         if (file && (!file.name.toLowerCase().endsWith('.replay') || file.size > 20_000_000)) throw new Error('Choose a Rocket League .replay file under 20 MB.');
         if (value.url && !/^https:\/\//i.test(value.url)) throw new Error('Use a public HTTPS link.');
-        const replays = ensureRoom(replace(state.replays, { ...existing, ...value, id: replayId, at: dateFromInput(value.at), filename: file?.name || existing?.filename }), 100, 'replays');
+        const replays = ensureRoom(replace(state.replays, { ...existing, ...value, id: replayId, at: dateFromInput(value.at),
+          profile: existing?.profile || currentId() || 'personal', filename: file?.name || existing?.filename }), 100, 'replays');
         if (file) await saveReplayFile(replayId, file);
         try { await update({ replays }, 'Replay saved.'); }
         catch (error) {
@@ -408,6 +452,7 @@ export function createEcosystem({ getState, save, erase, getMember, getProfiles,
           playlist: replay.playlist, season: replay.season, source: 'replay', replay: replay.url, replayRef: id });
         await update({ matches: ensureRoom([record, ...state.matches], 1000, 'Ledger records') }, 'Replay result added to The Ledger.');
       } else if (type === 'chat') await chat(values);
+      else if (type === 'remove-program') await update({ programs: state.programs.filter((row) => row.id !== id) }, 'Training plan removed.');
       else if (type === 'clear-chat') { proposal = null; await update({ messages: [] }, 'Conversation cleared.'); }
       else if (type === 'preferences') await update({ preferences: value.preferences }, 'Preferences saved.');
       else if (type === 'journal-search') { journalSearch = value.search.trim(); savedOnly = values.has('saved'); draw(); }

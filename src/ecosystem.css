@@ -152,6 +152,12 @@
 .eco-messages strong, .eco-proposal strong { color: #e1c398; font-size: 12px; }
 .eco-messages p, .eco-proposal p { margin-top: 3px; white-space: pre-wrap; }
 .eco-proposal .eco-checkbox, .eco-proposal .eco-controls, .eco-entry .eco-controls { margin-top: 9px; }
+.eco-plan-blocks { display: grid; gap: 8px; padding-inline-start: 22px; margin-block: 12px; }
+.eco-plan-blocks li { padding-inline-start: 4px; }
+.eco-plan-blocks li::marker { color: var(--gold); }
+.eco-plan-blocks strong { color: var(--ivory); }
+.eco-saved-plan + .eco-saved-plan { border-top: 1px solid var(--line); padding-top: 9px; }
+.eco-saved-plan summary { cursor: pointer; color: var(--gold); }
 .eco-entry { border-top: 1px solid var(--line); padding-top: 10px; }
 .eco-entry p, .eco-article p { margin-bottom: 7px; }
 .eco-article { white-space: pre-line; }

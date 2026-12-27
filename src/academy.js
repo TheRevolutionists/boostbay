@@ -1,6 +1,6 @@
 import { coachingState, normalizeMatch } from '../service/index.js';
 import { accountOrigin, accountPage, academyHeader, drillDetail, renderAcademy } from './academy-views.js';
-import { drills, playlists, stages, stageIndex, workshopMaps } from './curriculum.js';
+import { drills, playlists, stages, stageIndex, workshopMaps } from '../service/curriculum.js';
 import { number, parseRanks, platforms, trackerUrl } from './inventory.js';
 import { esc } from './views.js';
 import { icon, rankBadge } from './icons.js';

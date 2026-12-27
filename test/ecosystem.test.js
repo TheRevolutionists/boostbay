@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import api, { accountHost, coachingState, normalizeMatch, publishedPayload } from '../service/index.js';
+import api, { accountHost, coachingState, ledgerModes, normalizeMatch, publishedPayload } from '../service/index.js';
+import { matchProposal, normalizeTrainingPlan } from '../service/consigliere.js';
 import { csvExport, csvImport, parseAssistantMatch, parsePractice, performance } from '../src/performance.js';
 import { getReplayResult, summarizeReplay } from '../src/replay.js';
 import { sandboxEnabled, verifyStripeEvent } from '../service/stripe.js';
@@ -140,4 +141,77 @@ test('account normalization retains old progress and publishes only explicitly s
   const result = publishedPayload({ name: 'A', platform: 'epic', items: [], ranks: [], messages: [{ text: 'Private' }], replays: [{ notes: 'Private' }] });
   assert.equal(result.messages, undefined);
   assert.equal(result.replays, undefined);
+});
+
+test('Claude drafts and persists validated content without inventing an exact MMR', () => {
+  const suggested = { playlist: 'doubles', wins: 2, losses: 1, end: 1600 };
+  const now = Date.parse('2026-12-16T20:07:00Z');
+  assert.equal(matchProposal(suggested, 'I went 2–1 in doubles.', normalizeMatch, 'personal', now).end, null);
+  assert.equal(matchProposal(suggested, 'Started at 1600 MMR and went 2–1.', normalizeMatch, 'personal', now).end, null);
+  const draft = matchProposal(suggested, 'Yesterday I went 2–1, ending at 1,600 MMR.', normalizeMatch, 'personal', now);
+  assert.equal(draft.end, 1600);
+  assert.equal(draft.start, null);
+  assert.equal(draft.at, '2026-12-15T20:07:00.000Z');
+  assert.equal(matchProposal({ ...suggested, wins: -1 }, '2 wins', normalizeMatch, 'personal', now), null);
+  const blocks = [{ drill: 'dribble', minutes: 10, cue: 'Match the ball speed.' }, { drill: 'second-man', minutes: 20, cue: 'Review spacing on turnovers.' }];
+  const plan = { title: 'Possession under pressure', rationale: 'Revisit your early challenges.', playlist: 'doubles', minutes: 30, blocks };
+  assert.equal(normalizeTrainingPlan({ ...plan, minutes: 31 }, ledgerModes), null);
+  assert.equal(normalizeTrainingPlan({ ...plan, blocks: [{ ...blocks[0], drill: 'invented' }, blocks[1]] }, ledgerModes), null);
+  const [saved] = coachingState({ programs: [{ ...plan, id: 'session-one', at: draft.at, profile: 'personal', evidence: { matches: 1, replays: 2 } }] }).programs;
+  assert.deepEqual(saved.blocks, blocks);
+  assert.deepEqual(saved.evidence, { matches: 1, replays: 2 });
+});
+
+test('Claude uses scoped replay data, honors founder access and consumes a capped allowance', async (t) => {
+  const DB = database();
+  t.after(DB.close);
+  const env = { DB, ACADEMY_FOUNDER_EMAIL: 'founder@example.test', ANTHROPIC_API_KEY: 'synthetic-test-key', CLAUDE_DAILY_LIMIT: '1' };
+  const at = new Date().toISOString();
+  for (const [owner, replay] of [['founder', 'founder-replay'], ['other', 'other-replay']]) {
+    const state = { matches: [{ id: owner + '-match', profile: 'personal', at, playlist: 'doubles', wins: 1, end: 1670, goals: 2, replayRef: replay }],
+      replays: [{ id: replay, at, playlist: 'doubles', title: 'Personal video title', filename: 'private-file.replay',
+        url: 'https://example.test/private-replay', notes: 'Overcommitted on the back wall.', marks: [{ id: 'clip', seconds: 40, note: 'Third touch' }],
+        summary: { blue: 3, orange: 2, players: [{ name: 'Private teammate name', team: 0, goals: 2 }] } }] };
+    await DB.prepare('INSERT INTO coaching_progress (owner_id, state, revision, updated_at) VALUES (?, ?, 1, ?)')
+      .bind(owner, JSON.stringify(state), at).run();
+  }
+  const plan = { title: 'Hold the back wall', playlist: 'doubles', minutes: 30, rationale: 'The replay note flags an overcommit.',
+    blocks: [{ drill: 'backboard', minutes: 10, cue: 'Track the first rebound.' }, { drill: 'second-man', minutes: 20, cue: 'Review spacing.' }] };
+  const provider = t.mock.method(globalThis, 'fetch', async (target, options) => {
+    assert.equal(target, 'https://api.anthropic.com/v1/messages');
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-test-key');
+    const sent = JSON.parse(options.body);
+    assert.equal(sent.model, 'claude-haiku-5-5');
+    assert.equal(sent.tools[0].name, 'propose_training_plan');
+    assert.equal(sent.tools[0].strict, true);
+    const prompt = JSON.parse(sent.messages[0].content);
+    assert.equal(prompt.context.recentMatches[0].goals, 2);
+    assert.equal(prompt.context.replays[0].scoreboard.blue, 3);
+    assert.equal(prompt.context.replays[0].marks[0].seconds, 40);
+    assert.equal(prompt.context.replays[0].player.goals, 2);
+    assert.doesNotMatch(options.body, /other-match|private-file|private-replay|Private teammate name|Personal video title/);
+    return Response.json({ content: [{ type: 'tool_use', name: 'propose_training_plan', input: plan }],
+      usage: { input_tokens: 160, output_tokens: 110 } });
+  });
+  const call = (user, request, origin = accountHost) => api.fetch(new Request(accountHost + '/api/consigliere', {
+    method: 'POST', headers: { 'oai-authenticated-user-id': user, 'oai-authenticated-user-email': user + '@example.test',
+      Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+  }), env);
+  const input = { message: 'Build a 30-minute plan.', task: 'training', consent: true, profile: 'personal', replay: 'founder-replay' };
+  assert.equal((await call('other', input)).status, 403);
+  assert.equal((await call('founder', input, 'https://example.test')).status, 403);
+  assert.equal((await call('founder', { ...input, consent: false })).status, 400);
+  assert.equal((await call('founder', { ...input, replay: 'other-replay' })).status, 400);
+  const response = await call('founder', input);
+  assert.equal(response.status, 200);
+  const output = await response.json();
+  assert.deepEqual(output.program, plan);
+  assert.deepEqual(output.evidence, { matches: 1, replays: 1 });
+  assert.equal((await call('founder', input)).status, 429);
+  assert.equal(provider.mock.callCount(), 1);
+  const usage = await DB.prepare('SELECT input_tokens, output_tokens FROM assistant_usage WHERE owner_id = ?').bind('founder').first();
+  assert.equal(usage.input_tokens, 160);
+  assert.equal(usage.output_tokens, 110);
+  const row = await DB.prepare('SELECT state FROM coaching_progress WHERE owner_id = ?').bind('founder').first();
+  assert.equal(JSON.parse(row.state).programs, undefined);
 });

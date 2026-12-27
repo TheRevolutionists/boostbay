@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { accountHost, coachingState } from '../service/index.js';
-import { drills, practiceBlocks, stages } from '../src/curriculum.js';
+import { drills, practiceBlocks, stages } from '../service/curriculum.js';
 
 test('every rank stage has real drills and every day fits its selected practice time', () => {
   assert.deepEqual(stages.map((stage) => stage.id), ['unranked', 'bronze', 'silver', 'gold', 'platinum', 'diamond', 'champion', 'grand-champion', 'gc2', 'gc3', 'ssl', 'pro']);
