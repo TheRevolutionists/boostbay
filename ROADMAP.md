@@ -53,5 +53,7 @@
 
 - [x] Node tests cover prior import support, matching ratings and images, account isolation, MMR handling, CSV, replay result validation, founder rights, bookings and moderation with real SQLite, and Stripe webhook verification.
 - [x] Vite and Worker builds succeed. Manual-scripted desktop and mobile browser checks cover the dashboard, Ledger, assistant confirm/undo, replay extraction using an upstream fixture, evidence entry, Garage edits, presets, training, and layout.
-- [ ] End-to-end Claude and Stripe sandbox tests require approved configuration. Production verification is separate from localhost and test databases.
+- [x] Published GitHub Pages from commit `2d5bdb9` and verified the new homepage. [GitHub Actions release](https://github.com/TheRevolutionists/boostbay/actions/runs/52188824050)
+- [x] Published account-site version 5. Verified the live dashboard, replay parser asset, Journal and Syndicate endpoints, signed-in status, and founder publishing, coach review, and moderation controls. [Account site](https://boostbay-profile-service.peacefullatch3.chatgpt.site/)
+- [ ] End-to-end Claude and Stripe sandbox tests require approved configuration.
 - [ ] Complete accessibility audits with assistive technology, uptime and error reporting, extensive device testing, and full backup and recovery validation.
